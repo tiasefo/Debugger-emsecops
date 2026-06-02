@@ -1,0 +1,555 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: backup
+    type: database
+spec:
+  schedule: "0 2 * * *"  # Daily at 2 AM
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: sentinel
+            component: backup
+            type: database
+        spec:
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          restartPolicy: OnFailure
+          containers:
+          - name: postgres-backup
+            image: postgres:15-alpine
+            command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              
+              # Configuration
+              BACKUP_DIR="/backups/postgres"
+              TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+              BACKUP_FILE="sentinel_postgres_backup_${TIMESTAMP}.sql"
+              BACKUP_PATH="${BACKUP_DIR}/${BACKUP_FILE}"
+              COMPRESSED_PATH="${BACKUP_PATH}.gz"
+              RETENTION_DAYS=30
+              
+              # Create backup directory
+              mkdir -p "${BACKUP_DIR}"
+              
+              # Perform backup
+              echo "Starting PostgreSQL backup at $(date)"
+              pg_dump -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" \
+                --no-password --verbose --format=custom --compress=9 --lock-wait-timeout=30000 \
+                --exclude-table-data='temp_*' --exclude-table-data='log_*' \
+                > "${BACKUP_PATH}"
+              
+              # Compress backup
+              gzip "${BACKUP_PATH}"
+              
+              # Verify backup
+              if [ -f "${COMPRESSED_PATH}" ]; then
+                echo "Backup completed successfully: ${COMPRESSED_PATH}"
+                BACKUP_SIZE=$(du -h "${COMPRESSED_PATH}" | cut -f1)
+                echo "Backup size: ${BACKUP_SIZE}"
+              else
+                echo "Backup failed: ${COMPRESSED_PATH} not found"
+                exit 1
+              fi
+              
+              # Clean up old backups
+              echo "Cleaning up backups older than ${RETENTION_DAYS} days"
+              find "${BACKUP_DIR}" -name "sentinel_postgres_backup_*.sql.gz" -mtime +${RETENTION_DAYS} -delete
+              
+              # Create backup manifest
+              MANIFEST_FILE="${BACKUP_DIR}/backup_manifest_${TIMESTAMP}.json"
+              cat > "${MANIFEST_FILE}" << EOF
+              {
+                "backup_type": "postgres",
+                "timestamp": "$(date -Iseconds)",
+                "backup_file": "${BACKUP_FILE}.gz",
+                "backup_size": "${BACKUP_SIZE}",
+                "database": "${POSTGRES_DB}",
+                "host": "${POSTGRES_HOST}",
+                "retention_days": ${RETENTION_DAYS},
+                "job_name": "${JOB_NAME}",
+                "pod_name": "${POD_NAME}",
+                "namespace": "${POD_NAMESPACE}"
+              }
+              EOF
+              
+              echo "Backup process completed at $(date)"
+              
+              # Upload to cloud storage (optional)
+              if [ -n "${AWS_S3_BUCKET}" ]; then
+                echo "Uploading backup to S3: ${AWS_S3_BUCKET}"
+                aws s3 cp "${COMPRESSED_PATH}" "s3://${AWS_S3_BUCKET}/postgres-backups/" \
+                  --storage-class GLACIER --server-side-encryption AES256
+                
+                aws s3 cp "${MANIFEST_FILE}" "s3://${AWS_S3_BUCKET}/postgres-backups/" \
+                  --server-side-encryption AES256
+                
+                echo "Backup uploaded to S3"
+              fi
+            env:
+            - name: POSTGRES_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: sentinel-config
+                  key: POSTGRES_HOST
+            - name: POSTGRES_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: sentinel-config
+                  key: POSTGRES_PORT
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: sentinel-config
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: postgres-config
+                  key: POSTGRES_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sentinel-secrets
+                  key: postgres-password
+            - name: AWS_S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-s3-bucket
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-access-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-secret-key
+            - name: JOB_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            volumeMounts:
+            - name: backup-storage
+              mountPath: /backups
+            resources:
+              requests:
+                memory: "512Mi"
+                cpu: "250m"
+              limits:
+                memory: "1Gi"
+                cpu: "500m"
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: false
+              capabilities:
+                drop:
+                - ALL
+          volumes:
+          - name: backup-storage
+            persistentVolumeClaim:
+              claimName: backups-pvc
+          nodeSelector:
+            node-type: backup
+          tolerations:
+          - key: backup
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: redis-backup
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: backup
+    type: cache
+spec:
+  schedule: "0 3 * * *"  # Daily at 3 AM
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: sentinel
+            component: backup
+            type: cache
+        spec:
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          restartPolicy: OnFailure
+          containers:
+          - name: redis-backup
+            image: redis:7-alpine
+            command:
+            - /bin/sh
+            - -c
+            - |
+              set -euo pipefail
+              
+              # Configuration
+              BACKUP_DIR="/backups/redis"
+              TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+              BACKUP_FILE="sentinel_redis_backup_${TIMESTAMP}.rdb"
+              BACKUP_PATH="${BACKUP_DIR}/${BACKUP_FILE}"
+              COMPRESSED_PATH="${BACKUP_PATH}.gz"
+              RETENTION_DAYS=30
+              
+              # Create backup directory
+              mkdir -p "${BACKUP_DIR}"
+              
+              # Connect to Redis and trigger save
+              echo "Starting Redis backup at $(date)"
+              redis-cli -h "${REDIS_HOST}" -p "${REDIS_PORT}" -a "${REDIS_PASSWORD}" --rdb "${BACKUP_PATH}" BGSAVE
+              
+              # Wait for background save to complete
+              echo "Waiting for Redis background save to complete..."
+              while true; do
+                LASTSAVE=$(redis-cli -h "${REDIS_HOST}" -p "${REDIS_PORT}" -a "${REDIS_PASSWORD}" LASTSAVE)
+                CURRENT_SAVE=$(redis-cli -h "${REDIS_HOST}" -p "${REDIS_PORT}" -a "${REDIS_PASSWORD}" LASTSAVE)
+                if [ "${CURRENT_SAVE}" -gt "${LASTSAVE}" ]; then
+                  echo "Redis background save completed"
+                  break
+                fi
+                echo "Still saving... (last save: ${LASTSAVE}, current: ${CURRENT_SAVE})"
+                sleep 5
+              done
+              
+              # Verify backup file exists
+              if [ -f "${BACKUP_PATH}" ]; then
+                echo "Redis backup completed: ${BACKUP_PATH}"
+                BACKUP_SIZE=$(du -h "${BACKUP_PATH}" | cut -f1)
+                echo "Backup size: ${BACKUP_SIZE}"
+              else
+                echo "Redis backup failed: ${BACKUP_PATH} not found"
+                exit 1
+              fi
+              
+              # Compress backup
+              gzip "${BACKUP_PATH}"
+              
+              # Clean up old backups
+              echo "Cleaning up backups older than ${RETENTION_DAYS} days"
+              find "${BACKUP_DIR}" -name "sentinel_redis_backup_*.rdb.gz" -mtime +${RETENTION_DAYS} -delete
+              
+              # Create backup manifest
+              MANIFEST_FILE="${BACKUP_DIR}/redis_backup_manifest_${TIMESTAMP}.json"
+              cat > "${MANIFEST_FILE}" << EOF
+              {
+                "backup_type": "redis",
+                "timestamp": "$(date -Iseconds)",
+                "backup_file": "${BACKUP_FILE}.gz",
+                "backup_size": "${BACKUP_SIZE}",
+                "host": "${REDIS_HOST}",
+                "port": "${REDIS_PORT}",
+                "retention_days": ${RETENTION_DAYS},
+                "job_name": "${JOB_NAME}",
+                "pod_name": "${POD_NAME}",
+                "namespace": "${POD_NAMESPACE}"
+              }
+              EOF
+              
+              echo "Redis backup process completed at $(date)"
+              
+              # Upload to cloud storage (optional)
+              if [ -n "${AWS_S3_BUCKET}" ]; then
+                echo "Uploading Redis backup to S3: ${AWS_S3_BUCKET}"
+                aws s3 cp "${COMPRESSED_PATH}" "s3://${AWS_S3_BUCKET}/redis-backups/" \
+                  --storage-class GLACIER --server-side-encryption AES256
+                
+                aws s3 cp "${MANIFEST_FILE}" "s3://${AWS_S3_BUCKET}/redis-backups/" \
+                  --server-side-encryption AES256
+                
+                echo "Redis backup uploaded to S3"
+              fi
+            env:
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: sentinel-config
+                  key: REDIS_HOST
+            - name: REDIS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: sentinel-config
+                  key: REDIS_PORT
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sentinel-secrets
+                  key: redis-password
+            - name: AWS_S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-s3-bucket
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-access-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-secret-key
+            - name: JOB_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            volumeMounts:
+            - name: backup-storage
+              mountPath: /backups
+            resources:
+              requests:
+                memory: "256Mi"
+                cpu: "100m"
+              limits:
+                memory: "512Mi"
+                cpu: "250m"
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: false
+              capabilities:
+                drop:
+                - ALL
+          volumes:
+          - name: backup-storage
+            persistentVolumeClaim:
+              claimName: backups-pvc
+          nodeSelector:
+            node-type: backup
+          tolerations:
+          - key: backup
+            operator: Equal
+            value: "true"
+            effect: NoSchedule
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: application-backup
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: backup
+    type: application
+spec:
+  schedule: "0 4 * * 0"  # Weekly on Sunday at 4 AM
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 4
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: sentinel
+            component: backup
+            type: application
+        spec:
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          restartPolicy: OnFailure
+          containers:
+          - name: application-backup
+            image: busybox:1.35
+            command:
+            - /bin/sh
+            - -c
+            - |
+              set -euo pipefail
+              
+              # Configuration
+              BACKUP_DIR="/backups/application"
+              TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+              BACKUP_FILE="sentinel_application_backup_${TIMESTAMP}.tar.gz"
+              BACKUP_PATH="${BACKUP_DIR}/${BACKUP_FILE}"
+              RETENTION_DAYS=90
+              
+              # Create backup directory
+              mkdir -p "${BACKUP_DIR}"
+              
+              echo "Starting application backup at $(date)"
+              
+              # Backup Kubernetes manifests
+              echo "Backing up Kubernetes manifests..."
+              mkdir -p "${BACKUP_DIR}/k8s-manifests"
+              
+              # Export all resources
+              kubectl get all,configmaps,secrets,pvc,ingress,hpa,crds -n "${POD_NAMESPACE}" -o yaml > "${BACKUP_DIR}/k8s-manifests/all-resources.yaml"
+              
+              # Export specific resources
+              kubectl get deployments -n "${POD_NAMESPACE}" -o yaml > "${BACKUP_DIR}/k8s-manifests/deployments.yaml"
+              kubectl get services -n "${POD_NAMESPACE}" -o yaml > "${BACKUP_DIR}/k8s-manifests/services.yaml"
+              kubectl get configmaps -n "${POD_NAMESPACE}" -o yaml > "${BACKUP_DIR}/k8s-manifests/configmaps.yaml"
+              kubectl get secrets -n "${POD_NAMESPACE}" -o yaml > "${BACKUP_DIR}/k8s-manifests/secrets.yaml"
+              kubectl get persistentvolumeclaims -n "${POD_NAMESPACE}" -o yaml > "${BACKUP_DIR}/k8s-manifests/pvcs.yaml"
+              kubectl get ingress -n "${POD_NAMESPACE}" -o yaml > "${BACKUP_DIR}/k8s-manifests/ingress.yaml"
+              kubectl get horizontalpodautoscalers -n "${POD_NAMESPACE}" -o yaml > "${BACKUP_DIR}/k8s-manifests/hpa.yaml"
+              
+              # Backup application data
+              echo "Backing up application data..."
+              mkdir -p "${BACKUP_DIR}/app-data"
+              
+              # Backup logs
+              mkdir -p "${BACKUP_DIR}/app-data/logs"
+              if [ -d "/var/log/sentinel" ]; then
+                cp -r /var/log/sentinel/* "${BACKUP_DIR}/app-data/logs/" || true
+              fi
+              
+              # Backup security data
+              mkdir -p "${BACKUP_DIR}/app-data/security"
+              if [ -d "/app/security" ]; then
+                cp -r /app/security/* "${BACKUP_DIR}/app-data/security/" || true
+              fi
+              
+              # Create application backup archive
+              echo "Creating backup archive..."
+              tar -czf "${BACKUP_PATH}" -C "${BACKUP_DIR}" k8s-manifests app-data
+              
+              # Verify backup
+              if [ -f "${BACKUP_PATH}" ]; then
+                echo "Application backup completed: ${BACKUP_PATH}"
+                BACKUP_SIZE=$(du -h "${BACKUP_PATH}" | cut -f1)
+                echo "Backup size: ${BACKUP_SIZE}"
+              else
+                echo "Application backup failed: ${BACKUP_PATH} not found"
+                exit 1
+              fi
+              
+              # Clean up old backups
+              echo "Cleaning up application backups older than ${RETENTION_DAYS} days"
+              find "${BACKUP_DIR}" -name "sentinel_application_backup_*.tar.gz" -mtime +${RETENTION_DAYS} -delete
+              
+              # Create backup manifest
+              MANIFEST_FILE="${BACKUP_DIR}/app_backup_manifest_${TIMESTAMP}.json"
+              cat > "${MANIFEST_FILE}" << EOF
+              {
+                "backup_type": "application",
+                "timestamp": "$(date -Iseconds)",
+                "backup_file": "${BACKUP_FILE}",
+                "backup_size": "${BACKUP_SIZE}",
+                "namespace": "${POD_NAMESPACE}",
+                "cluster": "${CLUSTER_NAME:-unknown}",
+                "retention_days": ${RETENTION_DAYS},
+                "job_name": "${JOB_NAME}",
+                "pod_name": "${POD_NAME}",
+                "components": ["kubernetes-manifests", "application-data", "logs", "security-data"]
+              }
+              EOF
+              
+              echo "Application backup process completed at $(date)"
+              
+              # Upload to cloud storage
+              if [ -n "${AWS_S3_BUCKET}" ]; then
+                echo "Uploading application backup to S3: ${AWS_S3_BUCKET}"
+                aws s3 cp "${BACKUP_PATH}" "s3://${AWS_S3_BUCKET}/application-backups/" \
+                  --storage-class GLACIER --server-side-encryption AES256
+                
+                aws s3 cp "${MANIFEST_FILE}" "s3://${AWS_S3_BUCKET}/application-backups/" \
+                  --server-side-encryption AES256
+                
+                echo "Application backup uploaded to S3"
+              fi
+            env:
+            - name: AWS_S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-s3-bucket
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-access-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-secret-key
+            - name: CLUSTER_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: cluster-info
+                  key: cluster-name
+            - name: JOB_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            volumeMounts:
+            - name: backup-storage
+              mountPath: /backups
+            resources:
+              requests:
+                memory: "256Mi"
+                cpu: "100m"
+              limits:
+                memory: "512Mi"
+                cpu: "250m"
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: false
+              capabilities:
+                drop:
+                - ALL
+          volumes:
+          - name: backup-storage
+            persistentVolumeClaim:
+              claimName: backups-pvc
+          nodeSelector:
+            node-type: backup
+          tolerations:
+          - key: backup
+            operator: Equal
+            value: "true"
+            effect: NoSchedule

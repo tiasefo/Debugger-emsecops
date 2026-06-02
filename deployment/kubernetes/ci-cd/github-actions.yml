@@ -1,0 +1,330 @@
+name: Sentinel CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  release:
+    types: [ published ]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: sentinel
+  NAMESPACE: devsecops-sentinel
+  KUBECONFIG_PATH: /tmp/kubeconfig
+  DOCKER_BUILDKIT: 1
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [api-gateway, security-analyzer, observability-collector, rules-engine, notifier, admin-console]
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+        cache-dependency-path: |
+          backend/services/${{service}}/package-lock.json
+          admin-console/package-lock.json
+
+    - name: Install dependencies
+      run: |
+        if [ "${{matrix.service}}" = "admin-console" ]; then
+          cd admin-console && npm ci
+        else
+          cd backend/services/${{matrix.service}} && npm ci
+        fi
+
+    - name: Run ESLint
+      run: |
+        if [ "${{matrix.service}}" = "admin-console" ]; then
+          cd admin-console && npm run lint
+        else
+          cd backend/services/${{matrix.service}} && npm run lint
+        fi
+
+    - name: Run tests
+      run: |
+        if [ "${{matrix.service}}" = "admin-console" ]; then
+          cd admin-console && npm run test:coverage
+        else
+          cd backend/services/${{matrix.service}} && npm run test:coverage
+        fi
+
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v3
+      with:
+        file: ./coverage/lcov.info
+        flags: ${{ matrix.service }}
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Run Trivy vulnerability scanner
+      uses: aquasecurity/trivy-action@master
+      with:
+        scan-type: 'fs'
+        scan-ref: '.'
+        format: 'sarif'
+        output: 'trivy-results.sarif'
+
+    - name: Upload Trivy scan results to GitHub Security tab
+      uses: github/codeql-action/upload-sarif@v2
+      with:
+        sarif_file: 'trivy-results.sarif'
+
+    - name: Run Semgrep
+      uses: returntocorp/semgrep-action@v1
+      with:
+        config: >-
+          p/security-audit
+          p/owasp-top-ten
+          p/secrets
+          p/insecure-transport
+          p/r2c-security
+        options: --severity=INFO --metrics=off
+
+    - name: Run npm audit
+      run: |
+        cd backend/services/security-analyzer && npm audit --audit-level moderate
+
+  build-and-push:
+    runs-on: ubuntu-latest
+    needs: [lint-and-test, security-scan]
+    if: github.event_name != 'pull_request'
+    strategy:
+      matrix:
+        service: [api-gateway, security-analyzer, observability-collector, rules-engine, notifier, admin-console]
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Log in to Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Extract metadata
+      id: meta
+      uses: docker/metadata-action@v5
+      with:
+        images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service }}
+        tags: |
+          type=ref,event=branch
+          type=ref,event=pr
+          type=sha,prefix={{branch}}-
+          type=raw,value=latest,enable={{is_default_branch}}
+        labels: |
+          org.opencontainers.image.title=${{ matrix.service }}
+          org.opencontainers.image.description=Unified DevSecOps Sentinel - ${{ matrix.service }}
+          org.opencontainers.image.url=https://github.com/${{ github.repository }}
+          org.opencontainers.image.source=https://github.com/${{ github.repository }}/tree/${{ github.sha }}
+          org.opencontainers.image.revision=${{ github.sha }}
+          org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
+          org.opencontainers.image.licenses=MIT
+
+    - name: Build and push Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: |
+          ${{ matrix.service == 'admin-console' && 'admin-console' || 'backend/services/' + matrix.service }}
+        platforms: linux/amd64,linux/arm64
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+        build-args: |
+          BUILDKIT_INLINE_CACHE=1
+          BUILDKIT_MULTI_PLATFORM=1
+
+    - name: Generate SBOM
+      uses: anchore/sbom-action@v0
+      with:
+        image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service }}:${{ steps.meta.outputs.version }}
+        format: spdx-json
+        output-file: sbom.spdx.json
+
+    - name: Upload SBOM to GitHub
+      uses: actions/upload-artifact@v3
+      with:
+        name: sbom-${{ matrix.service }}
+        path: sbom.spdx.json
+
+  deploy-staging:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.ref == 'refs/heads/develop'
+    environment: staging
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Configure kubectl
+      uses: azure/k8s-set-context@v3
+      with:
+        method: kubeconfig
+        kubeconfig: ${{ secrets.KUBE_CONFIG_STAGING }}
+
+    - name: Deploy to staging
+      run: |
+        # Update image tags in deployments
+        yq eval '.spec.template.spec.containers[0].image = "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service }}:${{ github.sha }}"' \
+          deployment/kubernetes/deployments.yaml > temp-deployments.yaml
+        
+        # Apply updates
+        kubectl apply -f deployment/kubernetes/configmaps.yaml
+        kubectl apply -f deployment/kubernetes/secrets.yaml
+        kubectl apply -f temp-deployments.yaml
+        
+        # Wait for rollout
+        kubectl rollout status deployment/${{ matrix.service }} -n ${{ env.NAMESPACE }}
+        
+        # Clean up
+        rm temp-deployments.yaml
+
+    - name: Verify deployment
+      run: |
+        kubectl get pods -n ${{ env.NAMESPACE }} -l app=sentinel,component=${{ matrix.service }}
+        kubectl get services -n ${{ env.NAMESPACE }} -l app=sentinel,component=${{ matrix.service }}
+
+  deploy-production:
+    runs-on: ubuntu-latest
+    needs: [build-and-push]
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Configure kubectl
+      uses: azure/k8s-set-context@v3
+      with:
+        method: kubeconfig
+        kubeconfig: ${{ secrets.KUBE_CONFIG_PRODUCTION }}
+
+    - name: Run pre-deployment checks
+      run: |
+        # Verify cluster connectivity
+        kubectl cluster-info
+        kubectl get nodes
+        
+        # Check namespace exists
+        kubectl get namespace ${{ env.NAMESPACE }} || kubectl create namespace ${{ env.NAMESPACE }}
+        
+        # Verify all required resources
+        kubectl get configmaps -n ${{ env.NAMESPACE }} | grep sentinel || echo "Creating configmaps"
+        kubectl get secrets -n ${{ env.NAMESPACE }} | grep sentinel || echo "Creating secrets"
+
+    - name: Deploy to production
+      run: |
+        # Create backup of current deployment
+        kubectl get deployment -n ${{ env.NAMESPACE }} -o yaml > backup-deployments-$(date +%Y%m%d-%H%M%S).yaml
+        
+        # Update image tags with rolling update
+        for service in api-gateway security-analyzer observability-collector rules-engine notifier admin-console; do
+          kubectl set image deployment/$service \
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/$service:${{ github.sha }} \
+            -n ${{ env.NAMESPACE }}
+        done
+        
+        # Wait for rollouts
+        for service in api-gateway security-analyzer observability-collector rules-engine notifier admin-console; do
+          kubectl rollout status deployment/$service -n ${{ env.NAMESPACE }} --timeout=600s
+        done
+
+    - name: Verify production deployment
+      run: |
+        # Check pod status
+        kubectl get pods -n ${{ env.NAMESPACE }} -l app=sentinel
+        
+        # Check service status
+        kubectl get services -n ${{ env.NAMESPACE }} -l app=sentinel
+        
+        # Check ingress status
+        kubectl get ingress -n ${{ env.NAMESPACE }}
+        
+        # Run health checks
+        kubectl exec -n ${{ env.NAMESPACE }} deployment/api-gateway -- curl -f http://localhost:8080/health
+        kubectl exec -n ${{ env.NAMESPACE }} deployment/security-analyzer -- curl -f http://localhost:8081/health
+
+    - name: Run smoke tests
+      run: |
+        # Install k6 for load testing
+        curl -sSf https://github.com/grafana/k6/releases/download/v0.45.0/k6-v0.45.0-linux-amd64.tar.gz | tar xzf - && sudo mv k6 /usr/local/bin/
+        
+        # Run smoke tests
+        k6 run --env API_URL=https://api.sentinel.devsecops.com tests/smoke-test.js
+
+    - name: Post-deployment monitoring check
+      run: |
+        # Check HPA status
+        kubectl get hpa -n ${{ env.NAMESPACE }}
+        
+        # Check metrics collection
+        curl -f https://monitor.sentinel.devsecops.com/prometheus/api/v1/targets
+        
+        # Check alerting
+        curl -f https://monitor.sentinel.devsecops.com/alertmanager/api/v1/alerts
+
+  rollback:
+    runs-on: ubuntu-latest
+    needs: deploy-production
+    if: failure()
+    environment: production
+    steps:
+    - name: Configure kubectl
+      uses: azure/k8s-set-context@v3
+      with:
+        method: kubeconfig
+        kubeconfig: ${{ secrets.KUBE_CONFIG_PRODUCTION }}
+
+    - name: Rollback deployment
+      run: |
+        # Rollback all deployments
+        for service in api-gateway security-analyzer observability-collector rules-engine notifier admin-console; do
+          kubectl rollout undo deployment/$service -n ${{ env.NAMESPACE }}
+          kubectl rollout status deployment/$service -n ${{ env.NAMESPACE }} --timeout=600s
+        done
+
+    - name: Notify rollback
+      run: |
+        curl -X POST "${{ secrets.SLACK_WEBHOOK }}" \
+          -H 'Content-type: application/json' \
+          -d '{"text":"🚨 Production deployment rolled back for ${{ github.repository }}", "channel":"#alerts"}'
+
+  cleanup:
+    runs-on: ubuntu-latest
+    needs: [deploy-production, rollback]
+    if: always()
+    steps:
+    - name: Cleanup old images
+      run: |
+        # Clean up old Docker images from registry (implementation depends on registry)
+        echo "Cleanup old images - implement based on registry provider"
+
+    - name: Cleanup old backups
+      run: |
+        # Clean up old deployment backups older than 7 days
+        find . -name "backup-deployments-*.yaml" -mtime +7 -delete
+
+    - name: Update deployment status
+      run: |
+        curl -X POST "${{ secrets.SLACK_WEBHOOK }}" \
+          -H 'Content-type: application/json' \
+          -d '{"text":"✅ Deployment pipeline completed for ${{ github.repository }}", "channel":"#deployments"}'

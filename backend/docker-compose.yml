@@ -1,0 +1,210 @@
+version: '3.8'
+
+services:
+  # Shared Infrastructure
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: devsecops
+      POSTGRES_USER: devsecops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./shared/database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - devsecops-network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - devsecops-network
+
+  nats:
+    image: nats:2-alpine
+    ports:
+      - "4222:4222"
+    command: ["-js", "-m", "8222"]
+    networks:
+      - devsecops-network
+
+  # Observability Stack
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:latest
+    ports:
+      - "8428:8428"
+    volumes:
+      - vm_data:/victoria-metrics-data
+    command:
+      - "--storageDataPath=/victoria-metrics-data"
+      - "--httpListenAddr=:8428"
+    networks:
+      - devsecops-network
+
+  loki:
+    image: grafana/loki:latest
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/local-config.yaml
+      - loki_data:/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - devsecops-network
+
+  tempo:
+    image: grafana/tempo:latest
+    ports:
+      - "3200:3200"
+      - "4317:4317"  # OTLP gRPC
+      - "4318:4318"  # OTLP HTTP
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml
+      - tempo_data:/tempo
+    command: -config.file=/etc/tempo.yaml
+    networks:
+      - devsecops-network
+
+  # Microservices
+  ingest-api:
+    build:
+      context: ./services/ingest-api
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - NATS_URL=nats://nats:4222
+      - VICTORIAMETRICS_URL=http://victoriametrics:8428
+      - LOKI_URL=http://loki:3100
+      - TEMPO_URL=http://tempo:4317
+    depends_on:
+      - postgres
+      - redis
+      - nats
+      - victoriametrics
+      - loki
+      - tempo
+    networks:
+      - devsecops-network
+
+  security-analyzer:
+    build:
+      context: ./services/security-analyzer
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - NATS_URL=nats://nats:4222
+    depends_on:
+      - postgres
+      - redis
+      - nats
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock  # For running security tools
+    networks:
+      - devsecops-network
+
+  observability-collector:
+    build:
+      context: ./services/observability-collector
+      dockerfile: Dockerfile
+    ports:
+      - "3002:3002"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - VICTORIAMETRICS_URL=http://victoriametrics:8428
+      - LOKI_URL=http://loki:3100
+      - TEMPO_URL=http://tempo:4317
+    depends_on:
+      - postgres
+      - redis
+      - victoriametrics
+      - loki
+      - tempo
+    networks:
+      - devsecops-network
+
+  rules-engine:
+    build:
+      context: ./services/rules-engine
+      dockerfile: Dockerfile
+    ports:
+      - "3003:3003"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - VICTORIAMETRICS_URL=http://victoriametrics:8428
+      - NATS_URL=nats://nats:4222
+    depends_on:
+      - postgres
+      - redis
+      - victoriametrics
+      - nats
+    networks:
+      - devsecops-network
+
+  notifier:
+    build:
+      context: ./services/notifier
+      dockerfile: Dockerfile
+    ports:
+      - "3004:3004"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - NATS_URL=nats://nats:4222
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+    depends_on:
+      - postgres
+      - redis
+      - nats
+    networks:
+      - devsecops-network
+
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - INGEST_API_URL=http://ingest-api:3000
+      - SECURITY_ANALYZER_URL=http://security-analyzer:3001
+      - OBSERVABILITY_COLLECTOR_URL=http://observability-collector:3002
+      - RULES_ENGINE_URL=http://rules-engine:3003
+      - NOTIFIER_URL=http://notifier:3004
+    depends_on:
+      - postgres
+      - redis
+      - ingest-api
+      - security-analyzer
+      - observability-collector
+      - rules-engine
+      - notifier
+    networks:
+      - devsecops-network
+
+volumes:
+  postgres_data:
+  vm_data:
+  loki_data:
+  tempo_data:
+
+networks:
+  devsecops-network:
+    driver: bridge

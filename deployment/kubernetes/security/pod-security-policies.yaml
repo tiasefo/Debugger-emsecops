@@ -1,0 +1,281 @@
+apiVersion: policy/v1beta1
+kind: PodSecurityPolicy
+metadata:
+  name: sentinel-restricted-psp
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: security
+spec:
+  privileged: false
+  allowPrivilegeEscalation: false
+  requiredDropCapabilities:
+    - ALL
+  volumes:
+    - 'configMap'
+    - 'emptyDir'
+    - 'projected'
+    - 'secret'
+    - 'downwardAPI'
+    - 'persistentVolumeClaim'
+  runAsUser:
+    rule: 'MustRunAsNonRoot'
+  seLinux:
+    rule: 'RunAsAny'
+  fsGroup:
+    rule: 'RunAsAny'
+  readOnlyRootFilesystem: true
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+---
+apiVersion: policy/v1beta1
+kind: PodSecurityPolicy
+metadata:
+  name: sentinel-database-psp
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: database
+spec:
+  privileged: false
+  allowPrivilegeEscalation: false
+  requiredDropCapabilities:
+    - ALL
+  volumes:
+    - 'configMap'
+    - 'emptyDir'
+    - 'projected'
+    - 'secret'
+    - 'downwardAPI'
+    - 'persistentVolumeClaim'
+  runAsUser:
+    rule: 'MustRunAs'
+    ranges:
+      - min: 999
+        max: 999
+  seLinux:
+    rule: 'RunAsAny'
+  fsGroup:
+    rule: 'RunAsAny'
+  readOnlyRootFilesystem: false
+  securityContext:
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+---
+apiVersion: policy/v1beta1
+kind: PodSecurityPolicy
+metadata:
+  name: sentinel-monitoring-psp
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+spec:
+  privileged: false
+  allowPrivilegeEscalation: false
+  requiredDropCapabilities:
+    - ALL
+  allowedCapabilities:
+    - NET_BIND_SERVICE
+  volumes:
+    - 'configMap'
+    - 'emptyDir'
+    - 'projected'
+    - 'secret'
+    - 'downwardAPI'
+    - 'persistentVolumeClaim'
+  runAsUser:
+    rule: 'MustRunAsNonRoot'
+  seLinux:
+    rule: 'RunAsAny'
+  fsGroup:
+    rule: 'RunAsAny'
+  readOnlyRootFilesystem: true
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sentinel-psp-user
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: security
+rules:
+- apiGroups:
+  - policy
+  resources:
+  - podsecuritypolicies
+  verbs:
+  - use
+  resourceNames:
+  - sentinel-restricted-psp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sentinel-psp-binding
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sentinel-psp-user
+subjects:
+- kind: ServiceAccount
+  name: default
+  namespace: devsecops-sentinel
+- kind: ServiceAccount
+  name: api-gateway
+  namespace: devsecops-sentinel
+- kind: ServiceAccount
+  name: security-analyzer
+  namespace: devsecops-sentinel
+- kind: ServiceAccount
+  name: observability-collector
+  namespace: devsecops-sentinel
+- kind: ServiceAccount
+  name: rules-engine
+  namespace: devsecops-sentinel
+- kind: ServiceAccount
+  name: notifier
+  namespace: devsecops-sentinel
+- kind: ServiceAccount
+  name: admin-console
+  namespace: devsecops-sentinel
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api-gateway
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: api-gateway
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: security-analyzer
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: security-analyzer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: observability-collector
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: observability-collector
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rules-engine
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: rules-engine
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: notifier
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: notifier
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: admin-console
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: admin-console
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postgres
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: database
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: redis
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: cache
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: grafana
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jaeger
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alertmanager
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: loki
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: promtail
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring

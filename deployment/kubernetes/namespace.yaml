@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devsecops-sentinel
+  labels:
+    name: devsecops-sentinel
+    environment: production
+    project: unified-devsecops-platform
+  annotations:
+    description: "Unified DevSecOps Sentinel Platform - Production Environment"
+    created-by: "sentinel-deployment"
+    version: "1.0.0"

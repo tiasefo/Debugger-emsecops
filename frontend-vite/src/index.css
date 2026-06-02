@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --radius: 0.375rem;
+
+  /* AWS Console palette */
+  --aws-navy: #232F3E;
+  --aws-navy-light: #2E3D50;
+  --aws-orange: #FF9900;
+  --aws-orange-hover: #EC8C00;
+  --aws-blue: #146EB4;
+  --aws-success: #1D8102;
+  --aws-warning: #B7791F;
+  --aws-danger: #D13212;
+  --aws-info: #0972D3;
+  --aws-surface: #FFFFFF;
+  --aws-surface-alt: #FAFAFA;
+  --aws-border: #E9EBED;
+  --aws-text-muted: #5F6B7A;
+
+  /* Shadcn tokens flavored with AWS palette */
+  --background: #F2F3F3;
+  --foreground: #16191F;
+  --card: #FFFFFF;
+  --card-foreground: #16191F;
+  --popover: #FFFFFF;
+  --popover-foreground: #16191F;
+  --primary: #FF9900;
+  --primary-foreground: #16191F;
+  --secondary: #232F3E;
+  --secondary-foreground: #FFFFFF;
+  --muted: #FAFAFA;
+  --muted-foreground: #5F6B7A;
+  --accent: #EAF4FB;
+  --accent-foreground: #0972D3;
+  --destructive: #D13212;
+  --destructive-foreground: #FFFFFF;
+  --border: #E9EBED;
+  --input: #D5DBDB;
+  --ring: #FF9900;
+}
+
+@layer base {
+  * { @apply border-border; }
+  body {
+    @apply bg-background text-foreground;
+    font-family: "Amazon Ember", "Segoe UI", -apple-system, BlinkMacSystemFont,
+                 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  h1, h2, h3, h4 { letter-spacing: -0.01em; }
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #D5DBDB; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: #B7BFC7; }

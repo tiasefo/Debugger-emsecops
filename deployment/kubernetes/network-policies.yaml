@@ -1,0 +1,258 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-database-policy
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: database
+spec:
+  podSelector:
+    matchLabels:
+      component: database
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: devsecops-sentinel
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: devsecops-sentinel
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 53
+      endPort: 53
+    - protocol: UDP
+      port: 53
+      endPort: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-backend-policy
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: backend
+spec:
+  podSelector:
+    matchLabels:
+      tier: backend
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: devsecops-sentinel
+    - namespaceSelector:
+        matchLabels:
+          name: ingress-nginx
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: devsecops-sentinel
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 53
+      endPort: 53
+    - protocol: UDP
+      port: 53
+      endPort: 53
+    - protocol: TCP
+      port: 443
+      endPort: 443
+    - protocol: TCP
+      port: 80
+      endPort: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-frontend-policy
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: frontend
+spec:
+  podSelector:
+    matchLabels:
+      tier: frontend
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: ingress-nginx
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: devsecops-sentinel
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 53
+      endPort: 53
+    - protocol: UDP
+      port: 53
+      endPort: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-monitoring-policy
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      tier: monitoring
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: devsecops-sentinel
+    - namespaceSelector:
+        matchLabels:
+          name: ingress-nginx
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: devsecops-sentinel
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 53
+      endPort: 53
+    - protocol: UDP
+      port: 53
+      endPort: 53
+    - protocol: TCP
+      port: 443
+      endPort: 443
+    - protocol: TCP
+      port: 80
+      endPort: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-deny-all
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: deny-all
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress: []
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-allow-dns
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: dns
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  - to: []
+    ports:
+    - protocol: UDP
+      port: 53
+      endPort: 53
+    - protocol: TCP
+      port: 53
+      endPort: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-allow-kube-api
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: kube-api
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+  ports:
+    - protocol: TCP
+      port: 443
+      endPort: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-allow-external-https
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: external-https
+spec:
+  podSelector:
+    matchLabels:
+      tier: backend
+  policyTypes:
+  - Egress
+  egress:
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 443
+      endPort: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-allow-external-http
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: external-http
+spec:
+  podSelector:
+    matchLabels:
+      tier: backend
+  policyTypes:
+  - Egress
+  egress:
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 80
+      endPort: 80

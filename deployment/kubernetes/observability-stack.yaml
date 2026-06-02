@@ -1,0 +1,656 @@
+# ============================================================
+# Observability Stack — VictoriaMetrics, Loki, Tempo, NATS,
+#                       Grafana, Jaeger, Alertmanager
+# Namespace: devsecops-sentinel
+# Tuned for 8.8GB RAM host (tight resource limits)
+# ============================================================
+---
+# ── VictoriaMetrics ──────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoriametrics
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: victoriametrics
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sentinel
+      component: victoriametrics
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: victoriametrics
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8428"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: victoriametrics
+        image: victoriametrics/victoria-metrics:latest
+        args:
+          - "--storageDataPath=/victoria-metrics-data"
+          - "--httpListenAddr=:8428"
+          - "--retentionPeriod=3"       # 3 months
+          - "--maxConcurrentInserts=4"
+          - "--memory.allowedPercent=40"
+        ports:
+        - containerPort: 8428
+          name: http
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        volumeMounts:
+        - name: vm-storage
+          mountPath: /victoria-metrics-data
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8428
+          initialDelaySeconds: 15
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8428
+          initialDelaySeconds: 10
+          periodSeconds: 15
+      volumes:
+      - name: vm-storage
+        persistentVolumeClaim:
+          claimName: victoriametrics-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: victoriametrics-pvc
+  namespace: devsecops-sentinel
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 30Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoriametrics-service
+  namespace: devsecops-sentinel
+spec:
+  selector:
+    app: sentinel
+    component: victoriametrics
+  ports:
+  - port: 8428
+    targetPort: 8428
+    name: http
+
+---
+# ── Grafana Loki ─────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loki
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: loki
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sentinel
+      component: loki
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: loki
+    spec:
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+      - name: loki
+        image: grafana/loki:latest
+        args: ["-config.file=/etc/loki/local-config.yaml"]
+        ports:
+        - containerPort: 3100
+          name: http
+        - containerPort: 9096
+          name: grpc
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        volumeMounts:
+        - name: loki-config
+          mountPath: /etc/loki
+        - name: loki-storage
+          mountPath: /loki
+        livenessProbe:
+          httpGet:
+            path: /ready
+            port: 3100
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 3100
+          initialDelaySeconds: 15
+          periodSeconds: 15
+      volumes:
+      - name: loki-config
+        configMap:
+          name: loki-config
+      - name: loki-storage
+        persistentVolumeClaim:
+          claimName: loki-pvc
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-config
+  namespace: devsecops-sentinel
+data:
+  local-config.yaml: |
+    auth_enabled: false
+    server:
+      http_listen_port: 3100
+      grpc_listen_port: 9096
+    common:
+      path_prefix: /loki
+      storage:
+        filesystem:
+          chunks_directory: /loki/chunks
+          rules_directory: /loki/rules
+      replication_factor: 1
+      ring:
+        instance_addr: 127.0.0.1
+        kvstore:
+          store: inmemory
+    schema_config:
+      configs:
+        - from: 2020-10-24
+          store: tsdb
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: index_
+            period: 24h
+    ruler:
+      alertmanager_url: http://alertmanager-service:9093
+    limits_config:
+      allow_structured_metadata: false
+      retention_period: 720h   # 30 days
+      ingestion_rate_mb: 10
+      ingestion_burst_size_mb: 20
+    compactor:
+      working_directory: /loki/compactor
+      retention_enabled: true
+      retention_delete_delay: 2h
+      delete_request_store: filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: loki-pvc
+  namespace: devsecops-sentinel
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki-service
+  namespace: devsecops-sentinel
+spec:
+  selector:
+    app: sentinel
+    component: loki
+  ports:
+  - port: 3100
+    targetPort: 3100
+    name: http
+
+---
+# ── Grafana Tempo ─────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tempo
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: tempo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sentinel
+      component: tempo
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: tempo
+    spec:
+      containers:
+      - name: tempo
+        image: grafana/tempo:latest
+        args: ["-config.file=/etc/tempo.yaml"]
+        ports:
+        - containerPort: 3200
+          name: http
+        - containerPort: 4317
+          name: otlp-grpc
+        - containerPort: 4318
+          name: otlp-http
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        volumeMounts:
+        - name: tempo-config
+          mountPath: /etc/tempo.yaml
+          subPath: tempo.yaml
+        - name: tempo-storage
+          mountPath: /var/tempo
+      volumes:
+      - name: tempo-config
+        configMap:
+          name: tempo-config
+      - name: tempo-storage
+        persistentVolumeClaim:
+          claimName: tempo-pvc
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tempo-config
+  namespace: devsecops-sentinel
+data:
+  tempo.yaml: |
+    server:
+      http_listen_port: 3200
+    distributor:
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+              endpoint: 0.0.0.0:4317
+            http:
+              endpoint: 0.0.0.0:4318
+    storage:
+      trace:
+        backend: local
+        local:
+          path: /var/tempo/blocks
+        wal:
+          path: /var/tempo/wal
+    usage_report:
+      reporting_enabled: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tempo-pvc
+  namespace: devsecops-sentinel
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 15Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tempo-service
+  namespace: devsecops-sentinel
+spec:
+  selector:
+    app: sentinel
+    component: tempo
+  ports:
+  - port: 3200
+    targetPort: 3200
+    name: http
+  - port: 4317
+    targetPort: 4317
+    name: otlp-grpc
+  - port: 4318
+    targetPort: 4318
+    name: otlp-http
+
+---
+# ── NATS JetStream ────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: nats
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel
+      component: nats
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: nats
+    spec:
+      containers:
+      - name: nats
+        image: nats:2-alpine
+        args: ["-js", "-m", "8222", "-p", "4222"]
+        ports:
+        - containerPort: 4222
+          name: client
+        - containerPort: 8222
+          name: monitor
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "128Mi"
+            cpu: "200m"
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8222
+          initialDelaySeconds: 10
+          periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-service
+  namespace: devsecops-sentinel
+spec:
+  selector:
+    app: sentinel
+    component: nats
+  ports:
+  - port: 4222
+    targetPort: 4222
+    name: client
+  - port: 8222
+    targetPort: 8222
+    name: monitor
+
+---
+# ── Grafana ───────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: grafana
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sentinel
+      component: grafana
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: grafana
+    spec:
+      securityContext:
+        runAsUser: 472
+        runAsGroup: 472
+        fsGroup: 472
+      containers:
+      - name: grafana
+        image: grafana/grafana:10.4.0
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: GF_SECURITY_ADMIN_USER
+          value: "admin"
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: grafana-admin-password
+        - name: GF_SERVER_ROOT_URL
+          value: "/"
+        - name: GF_INSTALL_PLUGINS
+          value: "grafana-piechart-panel,grafana-clock-panel"
+        - name: GF_PATHS_DATA
+          value: /var/lib/grafana
+        - name: GF_PATHS_LOGS
+          value: /var/log/grafana
+        - name: GF_DATABASE_TYPE
+          value: sqlite3
+        - name: GF_ANALYTICS_REPORTING_ENABLED
+          value: "false"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        volumeMounts:
+        - name: grafana-storage
+          mountPath: /var/lib/grafana
+        - name: grafana-datasources
+          mountPath: /etc/grafana/provisioning/datasources
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 15
+          periodSeconds: 15
+      volumes:
+      - name: grafana-storage
+        persistentVolumeClaim:
+          claimName: grafana-pvc
+      - name: grafana-datasources
+        configMap:
+          name: grafana-datasources
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  namespace: devsecops-sentinel
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: VictoriaMetrics
+        type: prometheus
+        url: http://victoriametrics-service:8428
+        access: proxy
+        isDefault: true
+        jsonData:
+          timeInterval: "15s"
+      - name: Loki
+        type: loki
+        url: http://loki-service:3100
+        access: proxy
+      - name: Tempo
+        type: tempo
+        url: http://tempo-service:3200
+        access: proxy
+        jsonData:
+          tracesToLogs:
+            datasourceUid: loki
+          serviceMap:
+            datasourceUid: victoriametrics
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-pvc
+  namespace: devsecops-sentinel
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana-service
+  namespace: devsecops-sentinel
+spec:
+  selector:
+    app: sentinel
+    component: grafana
+  ports:
+  - port: 3000
+    targetPort: 3000
+    name: http
+
+---
+# ── Jaeger ────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: jaeger
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel
+      component: jaeger
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: jaeger
+    spec:
+      containers:
+      - name: jaeger
+        image: jaegertracing/all-in-one:1.56
+        ports:
+        - containerPort: 16686
+          name: ui
+        - containerPort: 14268
+          name: collector-http
+        env:
+        - name: COLLECTOR_OTLP_ENABLED
+          value: "true"
+        - name: SPAN_STORAGE_TYPE
+          value: "badger"
+        - name: BADGER_EPHEMERAL
+          value: "false"
+        - name: BADGER_DIRECTORY_VALUE
+          value: "/badger/data"
+        - name: BADGER_DIRECTORY_KEY
+          value: "/badger/key"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        volumeMounts:
+        - name: jaeger-storage
+          mountPath: /badger
+      volumes:
+      - name: jaeger-storage
+        persistentVolumeClaim:
+          claimName: jaeger-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jaeger-pvc
+  namespace: devsecops-sentinel
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-service
+  namespace: devsecops-sentinel
+spec:
+  selector:
+    app: sentinel
+    component: jaeger
+  ports:
+  - port: 16686
+    targetPort: 16686
+    name: ui
+  - port: 14268
+    targetPort: 14268
+    name: collector
+
+---
+# ── Ollama — ExternalName points to host (runs as systemd) ────
+# Pods reach Ollama via http://ollama-service:11434
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama-service
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: ollama
+spec:
+  type: ExternalName
+  # minikube Docker driver: host is reachable at host.minikube.internal
+  externalName: host.minikube.internal
+  ports:
+  - port: 11434
+    targetPort: 11434
+    name: ollama

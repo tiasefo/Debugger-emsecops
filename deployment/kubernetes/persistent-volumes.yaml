@@ -1,0 +1,229 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgres-pv
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: database
+    type: postgres
+spec:
+  capacity:
+    storage: 100Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: fast-ssd
+  mountOptions:
+    - discard
+  gcePersistentDisk:
+    pdName: sentinel-postgres-disk
+    fsType: ext4
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: database
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: fast-ssd
+  volumeName: postgres-pv
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: redis-pv
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: cache
+    type: redis
+spec:
+  capacity:
+    storage: 20Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: fast-ssd
+  gcePersistentDisk:
+    pdName: sentinel-redis-disk
+    fsType: ext4
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-pvc
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: cache
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+  storageClassName: fast-ssd
+  volumeName: redis-pv
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: logs-pv
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: logging
+    type: logs
+spec:
+  capacity:
+    storage: 500Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs
+  nfs:
+    server: nfs-server.devsecops-sentinel.svc.cluster.local
+    path: /data/logs
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: logs-pvc
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: logging
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 500Gi
+  storageClassName: nfs
+  volumeName: logs-pv
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: backups-pv
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: backup
+    type: backups
+spec:
+  capacity:
+    storage: 1Ti
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: standard
+  gcePersistentDisk:
+    pdName: sentinel-backups-disk
+    fsType: ext4
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backups-pvc
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: backup
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Ti
+  storageClassName: standard
+  volumeName: backups-pv
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: monitoring-pv
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+    type: monitoring
+spec:
+  capacity:
+    storage: 200Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: fast-ssd
+  gcePersistentDisk:
+    pdName: sentinel-monitoring-disk
+    fsType: ext4
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monitoring-pvc
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 200Gi
+  storageClassName: fast-ssd
+  volumeName: monitoring-pv
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: security-pv
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: security
+    type: security
+spec:
+  capacity:
+    storage: 50Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: fast-ssd
+  gcePersistentDisk:
+    pdName: sentinel-security-disk
+    fsType: ext4
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: security-pvc
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: security
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: fast-ssd
+  volumeName: security-pv

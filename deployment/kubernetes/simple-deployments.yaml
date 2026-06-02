@@ -1,0 +1,397 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: database
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel
+      component: database
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: database
+        tier: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9187"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:15-alpine
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_DB
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_DB
+        - name: POSTGRES_USER
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_USER
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: postgres-password
+        - name: POSTGRES_INITDB_ARGS
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_INITDB_ARGS
+        - name: POSTGRES_INITDB_WALDIR
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_INITDB_WALDIR
+        - name: POSTGRES_HOST_AUTH_METHOD
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_HOST_AUTH_METHOD
+        - name: POSTGRES_MAX_CONNECTIONS
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_MAX_CONNECTIONS
+        - name: POSTGRES_SHARED_BUFFERS
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_SHARED_BUFFERS
+        - name: POSTGRES_EFFECTIVE_CACHE_SIZE
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_EFFECTIVE_CACHE_SIZE
+        - name: POSTGRES_MAINTENANCE_WORK_MEM
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_MAINTENANCE_WORK_MEM
+        - name: POSTGRES_CHECKPOINT_COMPLETION_TARGET
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_CHECKPOINT_COMPLETION_TARGET
+        - name: POSTGRES_WAL_BUFFERS
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_WAL_BUFFERS
+        - name: POSTGRES_DEFAULT_STATISTICS_TARGET
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_DEFAULT_STATISTICS_TARGET
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "1Gi"
+          limits:
+            cpu: "1"
+            memory: "2Gi"
+        livenessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - postgres
+          initialDelaySeconds: 30
+          timeoutSeconds: 5
+          periodSeconds: 10
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - postgres
+          initialDelaySeconds: 5
+          timeoutSeconds: 3
+          periodSeconds: 5
+        volumeMounts:
+        - name: postgres-storage
+          mountPath: /var/lib/postgresql/data
+        - name: postgres-tls
+          mountPath: /var/lib/postgresql/tls
+          readOnly: true
+      volumes:
+      - name: postgres-storage
+        emptyDir: {}
+      - name: postgres-tls
+        secret:
+          secretName: postgres-tls
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: cache
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel
+      component: cache
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: cache
+        tier: backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9121"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: redis
+        image: redis:7-alpine
+        ports:
+        - containerPort: 6379
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: redis-password
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "512Mi"
+          limits:
+            cpu: "500m"
+            memory: "1Gi"
+        livenessProbe:
+          exec:
+            command:
+            - redis-cli
+            - -a
+            - $(REDIS_PASSWORD)
+            - ping
+          initialDelaySeconds: 30
+          timeoutSeconds: 5
+          periodSeconds: 10
+        readinessProbe:
+          exec:
+            command:
+            - redis-cli
+            - -a
+            - $(REDIS_PASSWORD)
+            - ping
+          initialDelaySeconds: 5
+          timeoutSeconds: 3
+          periodSeconds: 5
+        volumeMounts:
+        - name: redis-storage
+          mountPath: /data
+        - name: redis-tls
+          mountPath: /etc/redis/tls
+          readOnly: true
+      volumes:
+      - name: redis-storage
+        emptyDir: {}
+      - name: redis-tls
+        secret:
+          secretName: redis-tls
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: api-gateway
+    tier: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel
+      component: api-gateway
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: api-gateway
+        tier: frontend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: api-gateway
+        image: sentinel/api-gateway:latest
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 4000
+        env:
+        - name: PORT
+          value: "4000"
+        - name: NODE_ENV
+          value: "production"
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: jwt-secret
+        - name: ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: encryption-key
+        - name: SESSION_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: session-secret
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: database-url
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: redis-password
+        - name: REDIS_URL
+          value: "redis://redis-service:6379"
+        - name: INGEST_API_URL
+          value: "http://ingest-api-service:3000"
+        - name: SECURITY_ANALYZER_URL
+          value: "http://security-analyzer-service:3001"
+        - name: OBSERVABILITY_COLLECTOR_URL
+          value: "http://observability-collector-service:3002"
+        - name: RULES_ENGINE_URL
+          value: "http://rules-engine-service:3003"
+        - name: NOTIFIER_URL
+          value: "http://notifier-service:3004"
+        - name: SECURITY_COMPLIANCE_URL
+          value: "http://security-compliance-service:3005"
+        - name: POLICY_SERVICE_URL
+          value: "http://policy-service:3006"
+        - name: OLLAMA_SERVICE_URL
+          value: "http://ollama-service:11434"
+        - name: PAYPAL_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: paypal-client-id
+        - name: PAYPAL_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: paypal-client-secret
+        - name: PAYPAL_BASE_URL
+          value: "https://api-m.sandbox.paypal.com"
+        - name: GLPI_API_URL
+          value: "http://10.0.0.175:8080/apirest.php"
+        - name: GLPI_USER_TOKEN
+          value: "nY9GQCIIG9dTUT57jcbFm4E8WqhgO5mOtkDQ41RO"
+        - name: GLPI_APP_TOKEN
+          value: "UrahJhUjU64rhUZUeRNhEz0sllwWJNRkT7iptkCR"
+        - name: SMTP_HOST
+          value: "smtppro.zoho.com"
+        - name: SMTP_PORT
+          value: "465"
+        - name: SMTP_SECURE
+          value: "true"
+        - name: SMTP_USER
+          value: "sales@ssdc.cloud"
+        - name: SMTP_PASS
+          valueFrom:
+            secretKeyRef:
+              name: sentinel-secrets
+              key: smtp-password
+        - name: FROM_EMAIL
+          value: "sales@ssdc.cloud"
+        - name: APP_URL
+          value: "http://sentinel.local"
+        - name: ALLOWED_ORIGINS
+          value: "http://sentinel.local,http://10.0.0.225:5173,http://10.0.0.225:3000,http://localhost:3000,http://192.168.49.2"
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "512Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 4000
+          initialDelaySeconds: 60
+          timeoutSeconds: 5
+          periodSeconds: 15
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 4000
+          initialDelaySeconds: 10
+          timeoutSeconds: 3
+          periodSeconds: 10
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+    tier: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel
+      component: monitoring
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: sentinel
+        component: monitoring
+        tier: backend
+    spec:
+      containers:
+      - name: prometheus
+        image: prom/prometheus:latest
+        ports:
+        - containerPort: 9090
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "512Mi"
+          limits:
+            cpu: "500m"
+            memory: "1Gi"
+        volumeMounts:
+        - name: prometheus-storage
+          mountPath: /prometheus
+      volumes:
+      - name: prometheus-storage
+        emptyDir: {}

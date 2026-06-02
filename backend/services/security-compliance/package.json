@@ -1,0 +1,19 @@
+{
+  "name": "security-compliance",
+  "version": "1.0.0",
+  "description": "DevSecOps Sentinel — Security Compliance Service",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "winston": "^3.11.0",
+    "pg": "^8.11.3",
+    "redis": "^4.6.12",
+    "cors": "^2.8.5"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,265 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sentinel-config
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: config
+data:
+  # Database Configuration
+  POSTGRES_HOST: "postgres-service.devsecops-sentinel.svc.cluster.local"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "sentinel_prod"
+  REDIS_HOST: "redis-service.devsecops-sentinel.svc.cluster.local"
+  REDIS_PORT: "6379"
+  
+  # Service Configuration
+  API_GATEWAY_PORT: "8080"
+  SECURITY_ANALYZER_PORT: "8081"
+  OBSERVABILITY_COLLECTOR_PORT: "8082"
+  RULES_ENGINE_PORT: "8083"
+  NOTIFIER_PORT: "8084"
+  
+  # JWT Configuration
+  JWT_SECRET: "your-super-secure-jwt-secret-key-change-in-production"
+  JWT_EXPIRES_IN: "24h"
+  
+  # Security Configuration
+  ENCRYPTION_KEY: "your-32-character-encryption-key-change-in-production"
+  SESSION_SECRET: "your-session-secret-change-in-production"
+  
+  # Monitoring Configuration
+  PROMETHEUS_PORT: "9090"
+  GRAFANA_PORT: "3000"
+  JAEGER_PORT: "16686"
+  
+  # Logging Configuration
+  LOG_LEVEL: "info"
+  LOG_FORMAT: "json"
+  
+  # Environment
+  NODE_ENV: "production"
+  ENVIRONMENT: "production"
+  
+  # External Services
+  SLACK_WEBHOOK_URL: "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK"
+  SMTP_HOST: "smtp.example.com"
+  SMTP_PORT: "587"
+  SMTP_USER: "noreply@example.com"
+  
+  # Feature Flags
+  ENABLE_METRICS: "true"
+  ENABLE_TRACING: "true"
+  ENABLE_AUDIT_LOGGING: "true"
+  ENABLE_SECURITY_MONITORING: "true"
+  
+  # Rate Limiting
+  RATE_LIMIT_WINDOW_MS: "900000"
+  RATE_LIMIT_MAX_REQUESTS: "1000"
+  
+  # File Upload
+  MAX_FILE_SIZE: "10485760"
+  UPLOAD_PATH: "/tmp/uploads"
+  
+  # Backup Configuration
+  BACKUP_SCHEDULE: "0 2 * * *"
+  BACKUP_RETENTION_DAYS: "30"
+  
+  # SSL/TLS
+  TLS_ENABLED: "true"
+  TLS_CERT_PATH: "/etc/ssl/certs/sentinel.crt"
+  TLS_KEY_PATH: "/etc/ssl/private/sentinel.key"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-config
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: database
+data:
+  POSTGRES_DB: "sentinel_prod"
+  POSTGRES_USER: "sentinel_user"
+  POSTGRES_PASSWORD: "your-secure-password-change-in-production"
+  POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+  POSTGRES_INITDB_WALDIR: "/var/lib/postgresql/wal"
+  POSTGRES_HOST_AUTH_METHOD: "scram-sha-256"
+  POSTGRES_MAX_CONNECTIONS: "200"
+  POSTGRES_SHARED_BUFFERS: "256MB"
+  POSTGRES_EFFECTIVE_CACHE_SIZE: "1GB"
+  POSTGRES_MAINTENANCE_WORK_MEM: "64MB"
+  POSTGRES_CHECKPOINT_COMPLETION_TARGET: "0.9"
+  POSTGRES_WAL_BUFFERS: "16MB"
+  POSTGRES_DEFAULT_STATISTICS_TARGET: "100"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-config
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: cache
+data:
+  REDIS_PASSWORD: "your-redis-password-change-in-production"
+  REDIS_MAXMEMORY: "512mb"
+  REDIS_MAXMEMORY_POLICY: "allkeys-lru"
+  REDIS_SAVE: "900 1 300 10 60 10000"
+  REDIS_APPENDONLY: "yes"
+  REDIS_APPENDFSYNC: "everysec"
+  REDIS_TIMEOUT: "300"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monitoring-config
+  namespace: devsecops-sentinel
+  labels:
+    app: sentinel
+    component: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+    
+    rule_files:
+      - "/etc/prometheus/rules/*.yml"
+    
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+              - alertmanager:9093
+    
+    scrape_configs:
+      - job_name: 'kubernetes-apiservers'
+        kubernetes_sd_configs:
+          - role: endpoints
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: default;kubernetes;https
+      
+      - job_name: 'kubernetes-nodes'
+        kubernetes_sd_configs:
+          - role: node
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+      
+      - job_name: 'kubernetes-pods'
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - action: labelmap
+            regex: __meta_kubernetes_pod_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: kubernetes_namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: kubernetes_pod_name
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Pending|Running|Succeeded
+            action: drop
+      
+      - job_name: 'sentinel-services'
+        kubernetes_sd_configs:
+          - role: endpoints
+          namespaces:
+            names:
+              - devsecops-sentinel
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_service_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - action: labelmap
+            regex: __meta_kubernetes_service_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: kubernetes_namespace
+          - source_labels: [__meta_kubernetes_service_name]
+            action: replace
+            target_label: kubernetes_name
+  
+  grafana-dashboards.yml: |
+    apiVersion: 1
+    
+    providers:
+      - name: 'sentinel-dashboards'
+        orgId: 1
+        folder: ''
+        type: file
+        disableDeletion: false
+        updateIntervalSeconds: 10
+        allowUiUpdates: true
+        options:
+          path: /var/lib/grafana/dashboards
+  
+  grafana-datasources.yml: |
+    apiVersion: 1
+    
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-service:9090
+        isDefault: true
+        jsonData:
+          timeInterval: "15s"
+      
+      - name: Jaeger
+        type: jaeger
+        access: proxy
+        url: http://jaeger-service:16686
+        jsonData:
+          tracesToLogs:
+            datasourceUid: 'loki'
+            tags: ['job', 'instance', 'pod', 'namespace']
+            mappedTags: [
+              { key: 'service.name', value: 'service' }
+            ]
+            mapTagNamesEnabled: false
+            spanStartTimeShift: '1h'
+            spanEndTimeShift: '1h'
+            filterByTraceID: false
+            filterBySpanID: false
+      
+      - name: Loki
+        type: loki
+        access: proxy
+        url: http://loki-service:3100
+        jsonData:
+          maxLines: 1000
