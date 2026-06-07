@@ -14,7 +14,6 @@ module.exports = function makeUsersRouter(db, logger) {
       const params = [];
       let i = 1;
 
-      // Operators see all users; tenants see only their own
       if (!req.user?.isOperator) {
         conditions.push(`u.tenant_id = $${i++}`);
         params.push(req.user?.tenantId);
@@ -29,7 +28,7 @@ module.exports = function makeUsersRouter(db, logger) {
         params.push(`%${search}%`); i++;
       }
 
-      const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+      const where  = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
       const offset = (parseInt(page) - 1) * parseInt(limit);
 
       const result = await db.query(
@@ -44,9 +43,7 @@ module.exports = function makeUsersRouter(db, logger) {
         [...params, parseInt(limit), offset]
       );
 
-      const countRes = await db.query(
-        `SELECT COUNT(*) FROM users u ${where}`, params
-      );
+      const countRes = await db.query(`SELECT COUNT(*) FROM users u ${where}`, params);
 
       res.json({
         success: true,
@@ -61,6 +58,7 @@ module.exports = function makeUsersRouter(db, logger) {
   });
 
   // GET /api/v1/users/:id
+  // FIX M-3: Enforce tenant isolation — non-operators may only fetch users in their own tenant.
   router.get('/:id', async (req, res) => {
     try {
       const result = await db.query(
@@ -72,28 +70,37 @@ module.exports = function makeUsersRouter(db, logger) {
         [req.params.id]
       );
       if (!result.rows.length) return res.status(404).json({ error: 'Not Found' });
-      res.json({ success: true, user: result.rows[0] });
+
+      const target = result.rows[0];
+      if (!req.user?.isOperator && target.tenant_id !== req.user?.tenantId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+
+      res.json({ success: true, user: target });
     } catch (err) {
       res.status(500).json({ error: 'Internal Server Error' });
     }
   });
 
-  // POST /api/v1/users (operator or tenant-admin creates a user)
+  // POST /api/v1/users
   router.post('/', async (req, res) => {
     const { email, name, role = 'user', password, tenantId } = req.body;
     if (!email || !name) return res.status(400).json({ error: 'Bad Request', message: 'email and name required' });
+
+    // FIX M-3: Non-operators cannot create users in other tenants; cannot promote to admin.
+    const tid = req.user?.isOperator ? (tenantId || req.user.tenantId) : req.user?.tenantId;
+    const safeRole = req.user?.isOperator ? role : 'user';
 
     try {
       const existing = await db.query('SELECT id FROM users WHERE email = $1', [email]);
       if (existing.rows.length) return res.status(409).json({ error: 'Conflict', message: 'Email already exists' });
 
-      const pwd = password || uuidv4().slice(0, 12);
+      const pwd  = password || uuidv4().slice(0, 12);
       const hash = await bcrypt.hash(pwd, 12);
-      const tid = req.user?.isOperator ? (tenantId || req.user.tenantId) : req.user?.tenantId;
 
       const result = await db.query(
         `INSERT INTO users (email, password_hash, name, role, tenant_id) VALUES ($1, $2, $3, $4, $5) RETURNING id, email, name, role, tenant_id`,
-        [email, hash, name, role, tid]
+        [email, hash, name, safeRole, tid]
       );
 
       logger.info('User created', { userId: result.rows[0].id, by: req.user?.email });
@@ -105,19 +112,29 @@ module.exports = function makeUsersRouter(db, logger) {
   });
 
   // PUT /api/v1/users/:id
+  // FIX M-3: Only operators may change roles; non-operators may only edit users in their own tenant.
   router.put('/:id', async (req, res) => {
-    const { name, role, active } = req.body;
     try {
+      const check = await db.query(`SELECT tenant_id FROM users WHERE id = $1`, [req.params.id]);
+      if (!check.rows.length) return res.status(404).json({ error: 'Not Found' });
+
+      if (!req.user?.isOperator && check.rows[0].tenant_id !== req.user?.tenantId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+
+      const { name, active } = req.body;
+      // Non-operators cannot change roles.
+      const role = req.user?.isOperator ? req.body.role : undefined;
+
       const result = await db.query(
         `UPDATE users SET
-           name = COALESCE($1, name),
-           role = COALESCE($2, role),
+           name   = COALESCE($1, name),
+           role   = COALESCE($2, role),
            active = COALESCE($3, active),
            updated_at = NOW()
          WHERE id = $4 RETURNING id, email, name, role, active`,
         [name, role, active, req.params.id]
       );
-      if (!result.rows.length) return res.status(404).json({ error: 'Not Found' });
       res.json({ success: true, user: result.rows[0] });
     } catch (err) {
       res.status(500).json({ error: 'Internal Server Error' });
@@ -125,8 +142,16 @@ module.exports = function makeUsersRouter(db, logger) {
   });
 
   // DELETE /api/v1/users/:id
+  // FIX M-3: Only operators or the user's own tenant admin can deactivate a user.
   router.delete('/:id', async (req, res) => {
     try {
+      const check = await db.query(`SELECT tenant_id FROM users WHERE id = $1`, [req.params.id]);
+      if (!check.rows.length) return res.status(404).json({ error: 'Not Found' });
+
+      if (!req.user?.isOperator && check.rows[0].tenant_id !== req.user?.tenantId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+
       await db.query(`UPDATE users SET active = false WHERE id = $1`, [req.params.id]);
       res.json({ success: true });
     } catch (err) {

@@ -29,7 +29,6 @@ export default function TopNav() {
     if (q.includes("secur")) navigate("/security");
     else if (q.includes("compli")) navigate("/compliance");
     else if (q.includes("analy") || q.includes("code")) navigate("/analysis");
-    else if (q.includes("infra")) navigate("/infrastructure");
     else if (q.includes("report")) navigate("/reports");
     else if (q.includes("bill") || q.includes("plan") || q.includes("invoice") || q.includes("subscri")) navigate("/billing");
     else if (q.includes("user") || q.includes("rbac") || q.includes("role") || q.includes("directory")) navigate("/users");
@@ -155,7 +154,6 @@ export default function TopNav() {
         <Link to="/security" className="hover:text-[var(--aws-orange)] whitespace-nowrap">Security</Link>
         <Link to="/compliance" className="hover:text-[var(--aws-orange)] whitespace-nowrap">Compliance</Link>
         <Link to="/analysis" className="hover:text-[var(--aws-orange)] whitespace-nowrap">Code Analysis</Link>
-        <Link to="/infrastructure" className="hover:text-[var(--aws-orange)] whitespace-nowrap">Infrastructure</Link>
         <Link to="/reports" className="hover:text-[var(--aws-orange)] whitespace-nowrap">Reports</Link>
         <Link to="/policies" className="hover:text-[var(--aws-orange)] whitespace-nowrap">Policies</Link>
         <Link to="/users" className="hover:text-[var(--aws-orange)] whitespace-nowrap">Users</Link>

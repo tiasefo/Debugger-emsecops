@@ -5,8 +5,13 @@ const router  = express.Router();
 
 module.exports = function makeTenantsRouter(db, logger) {
 
+  // FIX M-4: All tenant list/mutation routes guarded to operators only.
+
   // GET /api/v1/tenants
   router.get('/', async (req, res) => {
+    if (!req.user?.isOperator) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Operator access required' });
+    }
     try {
       const result = await db.query(
         `SELECT t.*, s.plan_id AS subscription_plan, s.credits_remaining, s.status AS subscription_status,
@@ -24,6 +29,10 @@ module.exports = function makeTenantsRouter(db, logger) {
 
   // GET /api/v1/tenants/:id
   router.get('/:id', async (req, res) => {
+    // Non-operators may only view their own tenant.
+    if (!req.user?.isOperator && req.params.id !== req.user?.tenantId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     try {
       const result = await db.query(
         `SELECT t.*, s.plan_id, s.credits_remaining, s.credits_total, s.status AS subscription_status,
@@ -42,9 +51,12 @@ module.exports = function makeTenantsRouter(db, logger) {
     }
   });
 
-  // POST /api/v1/tenants (operator only)
+  // POST /api/v1/tenants — operator only
   router.post('/', async (req, res) => {
-    const { name, plan = 'free', region = 'us-east-1', ownerEmail } = req.body;
+    if (!req.user?.isOperator) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Operator access required' });
+    }
+    const { name, plan = 'free', region = 'us-east-1' } = req.body;
     if (!name) return res.status(400).json({ error: 'Bad Request', message: 'name required' });
 
     try {
@@ -56,8 +68,7 @@ module.exports = function makeTenantsRouter(db, logger) {
       );
       const tenant = tenantRes.rows[0];
 
-      // Auto-create subscription
-      const planRes = await db.query(`SELECT * FROM billing_plans WHERE id = $1`, [plan]);
+      const planRes  = await db.query(`SELECT * FROM billing_plans WHERE id = $1`, [plan]);
       const planData = planRes.rows[0] || { monthly_credits: 300, id: 'free' };
 
       await db.query(
@@ -74,8 +85,11 @@ module.exports = function makeTenantsRouter(db, logger) {
     }
   });
 
-  // PUT /api/v1/tenants/:id
+  // PUT /api/v1/tenants/:id — operator only
   router.put('/:id', async (req, res) => {
+    if (!req.user?.isOperator) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Operator access required' });
+    }
     const { name, plan, status, region, seats } = req.body;
     try {
       const result = await db.query(
@@ -96,8 +110,11 @@ module.exports = function makeTenantsRouter(db, logger) {
     }
   });
 
-  // DELETE /api/v1/tenants/:id
+  // DELETE /api/v1/tenants/:id — operator only
   router.delete('/:id', async (req, res) => {
+    if (!req.user?.isOperator) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Operator access required' });
+    }
     try {
       await db.query(`UPDATE tenants SET status = 'suspended', updated_at = NOW() WHERE id = $1`, [req.params.id]);
       res.json({ success: true });

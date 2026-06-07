@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
+import { useToast } from "@/components/common/Toast";
 import { Activity, ShieldAlert, ClipboardCheck, Code2, RefreshCw, Download, TrendingUp, TrendingDown } from "lucide-react";
 import LineChart from "@/components/charts/LineChart";
 import BarChart from "@/components/charts/BarChart";
@@ -23,6 +24,7 @@ const severityDonut = [
 ];
 
 export default function DashboardPage() {
+  const toast = useToast();
   const [ready, setReady] = useState(false);
   const [metrics, setMetrics] = useState<any>(null);
 
@@ -43,7 +45,7 @@ export default function DashboardPage() {
         actions={
           <>
             <AwsButton onClick={() => window.location.reload()}><RefreshCw className="size-3.5" />Refresh</AwsButton>
-            <AwsButton variant="primary" onClick={() => alert("Exporting dashboard…")}><Download className="size-3.5" />Export</AwsButton>
+            <AwsButton variant="primary" onClick={() => toast.show("Exporting dashboard…", "info")}><Download className="size-3.5" />Export</AwsButton>
           </>
         }
       />

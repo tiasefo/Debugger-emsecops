@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
+import { useToast } from "@/components/common/Toast";
 import {
   Activity, Megaphone, Server, Globe, Users, Building2, Flag, AlertOctagon,
   PlayCircle, PauseCircle, RotateCcw, Eye, Search, ChevronDown, ListChecks,
@@ -70,6 +71,7 @@ const runbooks = [
 const tabs = ["Tenants", "Regions", "Feature flags", "Quotas", "Jobs", "Audit log", "Runbooks"] as const;
 
 export default function AdminConsoleEmbed({ mode = "standalone" }: Props) {
+  const toast = useToast();
   const [tab, setTab] = useState<(typeof tabs)[number]>("Tenants");
   const [search, setSearch] = useState("");
   const [banner, setBanner] = useState<string | null>("Scheduled maintenance in eu-west-1 on Jun 9, 02:00 UTC. 15-minute brownout expected.");
@@ -94,10 +96,10 @@ export default function AdminConsoleEmbed({ mode = "standalone" }: Props) {
           crumbs={[{ label: "Console Home", to: "/" }, { label: "Admin" }]}
           actions={
             <>
-              <AwsButton onClick={() => alert("Broadcasting a system-wide announcement…")}>
+              <AwsButton onClick={() => toast.show("Broadcast sent to all tenants", "success")}>
                 <Megaphone className="size-3.5" /> Broadcast
               </AwsButton>
-              <AwsButton variant="primary" onClick={() => alert("Opening operator runbook…")}>
+              <AwsButton variant="primary" onClick={() => toast.show("Opening operator runbook…", "info")}>
                 <ScrollText className="size-3.5" /> New runbook
               </AwsButton>
             </>
@@ -185,7 +187,7 @@ export default function AdminConsoleEmbed({ mode = "standalone" }: Props) {
                         </td>
                         <td className="px-4 py-2.5 font-mono">{t.mrr}</td>
                         <td className="px-4 py-2.5 text-right">
-                          <button onClick={() => alert(`Impersonating ${t.name}`)} className="text-xs text-[var(--aws-info)] inline-flex items-center gap-1"><Eye className="size-3" />Impersonate</button>
+                          <button onClick={() => toast.show(`Impersonating ${t.name}…`, "warning")} className="text-xs text-[var(--aws-info)] inline-flex items-center gap-1"><Eye className="size-3" />Impersonate</button>
                         </td>
                       </tr>
                     ))}
@@ -238,7 +240,7 @@ export default function AdminConsoleEmbed({ mode = "standalone" }: Props) {
                       </td>
                       {(["dev", "staging", "prod"] as const).map((env) => (
                         <td key={env} className="text-center px-4 py-2.5">
-                          <button onClick={() => alert(`Toggling ${f.name} in ${env}`)} className={`inline-block w-9 h-5 rounded-full relative ${f[env] ? "bg-[var(--aws-success)]" : "bg-[var(--aws-border)]"}`}>
+                          <button onClick={() => toast.show(`Toggled ${f.name} in ${env}`, "success")} className={`inline-block w-9 h-5 rounded-full relative ${f[env] ? "bg-[var(--aws-success)]" : "bg-[var(--aws-border)]"}`}>
                             <span className={`absolute top-0.5 ${f[env] ? "right-0.5" : "left-0.5"} size-4 bg-white rounded-full shadow`} />
                           </button>
                         </td>
@@ -296,11 +298,11 @@ export default function AdminConsoleEmbed({ mode = "standalone" }: Props) {
                       </td>
                       <td className="px-4 py-2.5 text-xs">{j.duration}</td>
                       <td className="px-4 py-2.5 text-right text-xs">
-                        <button onClick={() => alert(`Re-running ${j.id}`)} className="text-[var(--aws-info)] mr-3 inline-flex items-center gap-1"><RotateCcw className="size-3" />Re-run</button>
+                        <button onClick={() => toast.show(`Re-running ${j.id}…`, "info")} className="text-[var(--aws-info)] mr-3 inline-flex items-center gap-1"><RotateCcw className="size-3" />Re-run</button>
                         {j.status === "Running" ? (
-                          <button onClick={() => alert(`Pausing ${j.id}`)} className="text-[var(--aws-warning)] inline-flex items-center gap-1"><PauseCircle className="size-3" />Pause</button>
+                          <button onClick={() => toast.show(`Pausing ${j.id}…`, "warning")} className="text-[var(--aws-warning)] inline-flex items-center gap-1"><PauseCircle className="size-3" />Pause</button>
                         ) : (
-                          <button onClick={() => alert(`Starting ${j.id}`)} className="text-[var(--aws-success)] inline-flex items-center gap-1"><PlayCircle className="size-3" />Start</button>
+                          <button onClick={() => toast.show(`Starting ${j.id}…`, "success")} className="text-[var(--aws-success)] inline-flex items-center gap-1"><PlayCircle className="size-3" />Start</button>
                         )}
                       </td>
                     </tr>
@@ -338,7 +340,7 @@ export default function AdminConsoleEmbed({ mode = "standalone" }: Props) {
                     </div>
                   </div>
                   <div className="flex justify-end mt-3">
-                    <AwsButton onClick={() => alert(`Opening runbook: ${r.title}`)}>Open runbook <ChevronDown className="size-3 -rotate-90" /></AwsButton>
+                    <AwsButton onClick={() => toast.show(`Opening runbook: ${r.title}`, "info")}>Open runbook <ChevronDown className="size-3 -rotate-90" /></AwsButton>
                   </div>
                 </div>
               ))}

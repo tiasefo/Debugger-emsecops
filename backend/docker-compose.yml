@@ -1,7 +1,4 @@
-version: '3.8'
-
 services:
-  # Shared Infrastructure
   postgres:
     image: postgres:15-alpine
     environment:
@@ -12,7 +9,6 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./shared/database/init.sql:/docker-entrypoint-initdb.d/init.sql
     networks:
       - devsecops-network
 
@@ -31,7 +27,6 @@ services:
     networks:
       - devsecops-network
 
-  # Observability Stack
   victoriametrics:
     image: victoriametrics/victoria-metrics:latest
     ports:
@@ -44,31 +39,6 @@ services:
     networks:
       - devsecops-network
 
-  loki:
-    image: grafana/loki:latest
-    ports:
-      - "3100:3100"
-    volumes:
-      - ./observability/loki.yaml:/etc/loki/local-config.yaml
-      - loki_data:/loki
-    command: -config.file=/etc/loki/local-config.yaml
-    networks:
-      - devsecops-network
-
-  tempo:
-    image: grafana/tempo:latest
-    ports:
-      - "3200:3200"
-      - "4317:4317"  # OTLP gRPC
-      - "4318:4318"  # OTLP HTTP
-    volumes:
-      - ./observability/tempo.yaml:/etc/tempo.yaml
-      - tempo_data:/tempo
-    command: -config.file=/etc/tempo.yaml
-    networks:
-      - devsecops-network
-
-  # Microservices
   ingest-api:
     build:
       context: ./services/ingest-api
@@ -80,15 +50,12 @@ services:
       - REDIS_URL=redis://redis:6379
       - NATS_URL=nats://nats:4222
       - VICTORIAMETRICS_URL=http://victoriametrics:8428
-      - LOKI_URL=http://loki:3100
-      - TEMPO_URL=http://tempo:4317
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
     depends_on:
       - postgres
       - redis
       - nats
       - victoriametrics
-      - loki
-      - tempo
     networks:
       - devsecops-network
 
@@ -102,12 +69,13 @@ services:
       - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
       - REDIS_URL=redis://redis:6379
       - NATS_URL=nats://nats:4222
+      - GIT_TERMINAL_PROMPT=0
     depends_on:
       - postgres
       - redis
       - nats
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock  # For running security tools
+      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - devsecops-network
 
@@ -121,14 +89,10 @@ services:
       - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
       - REDIS_URL=redis://redis:6379
       - VICTORIAMETRICS_URL=http://victoriametrics:8428
-      - LOKI_URL=http://loki:3100
-      - TEMPO_URL=http://tempo:4317
     depends_on:
       - postgres
       - redis
       - victoriametrics
-      - loki
-      - tempo
     networks:
       - devsecops-network
 
@@ -165,11 +129,30 @@ services:
       - SMTP_PORT=${SMTP_PORT}
       - SMTP_USER=${SMTP_USER}
       - SMTP_PASS=${SMTP_PASS}
-      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+      - SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
     depends_on:
       - postgres
       - redis
       - nats
+    networks:
+      - devsecops-network
+
+  security-compliance:
+    build:
+      context: ./services/security-compliance
+      dockerfile: Dockerfile
+    ports:
+      - "3005:3005"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:4000,http://localhost:5173}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - NODE_ENV=${NODE_ENV:-development}
+    depends_on:
+      - postgres
+      - redis
     networks:
       - devsecops-network
 
@@ -188,6 +171,11 @@ services:
       - OBSERVABILITY_COLLECTOR_URL=http://observability-collector:3002
       - RULES_ENGINE_URL=http://rules-engine:3003
       - NOTIFIER_URL=http://notifier:3004
+      - SECURITY_COMPLIANCE_URL=http://security-compliance:3005
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      - OPERATOR_PASSWORD=${OPERATOR_PASSWORD}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
     depends_on:
       - postgres
       - redis
@@ -196,14 +184,13 @@ services:
       - observability-collector
       - rules-engine
       - notifier
+      - security-compliance
     networks:
       - devsecops-network
 
 volumes:
   postgres_data:
   vm_data:
-  loki_data:
-  tempo_data:
 
 networks:
   devsecops-network:

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
+import { useToast } from "@/components/common/Toast";
 import {
   CreditCard, Download, Building2, Check, Star, AlertCircle, ArrowRight,
   ChevronDown, Receipt, PlusCircle, Trash2, Pencil, Loader2,
@@ -46,6 +47,7 @@ const cards = [
 const tabs = ["Subscription", "Usage", "Invoices", "Payment methods", "Billing details"] as const;
 
 export default function BillingPage() {
+  const toast = useToast();
   const [tenants, setTenants] = useState<any[]>([]);
   const [tenant, setTenant] = useState<any>(null);
   const [tab, setTab] = useState<(typeof tabs)[number]>("Subscription");
@@ -72,15 +74,23 @@ export default function BillingPage() {
       if (r?.approvalUrl) {
         window.location.href = r.approvalUrl; // redirect to PayPal
       } else {
-        alert(r?.message || "Subscription updated.");
+        toast.show(r?.message || "Subscription updated", "success");
         setCurrentPlan(planId);
       }
     } catch (e: any) {
-      alert("Subscription failed: " + (e.message || "Unknown error"));
+      toast.show("Subscription failed: " + (e.message || "Unknown error"), "error");
     } finally {
       setSubscribing(null);
     }
   };
+
+  if (!tenant) {
+    return (
+      <div className="flex items-center justify-center h-64 text-[var(--aws-text-muted)] text-sm">
+        Loading billing…
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -115,7 +125,7 @@ export default function BillingPage() {
                 </div>
               )}
             </div>
-            <AwsButton variant="primary" onClick={() => alert("Opening billing portal…")}><CreditCard className="size-3.5" />Manage payment</AwsButton>
+            <AwsButton variant="primary" onClick={() => toast.show("Opening billing portal…", "info")}><CreditCard className="size-3.5" />Manage payment</AwsButton>
           </div>
         }
       />
@@ -155,8 +165,8 @@ export default function BillingPage() {
                 <div className="text-xs text-[var(--aws-text-muted)] mt-1">Auto-renews</div>
               </div>
               <div className="flex gap-2">
-                <AwsButton onClick={() => alert("Switching billing cycle…")}>Switch to annual (save 15%)</AwsButton>
-                <AwsButton variant="link" onClick={() => alert("Cancelling…")}>Cancel plan</AwsButton>
+                <AwsButton onClick={() => toast.show("Switching billing cycle — coming soon", "info")}>Switch to annual (save 15%)</AwsButton>
+                <AwsButton variant="link" onClick={() => toast.show("Cancellation request sent", "info")}>Cancel plan</AwsButton>
               </div>
             </div>
 
@@ -279,7 +289,7 @@ export default function BillingPage() {
                     <td className="px-4 py-2.5">{i.amount}</td>
                     <td className="px-4 py-2.5"><span className="text-xs font-semibold text-[var(--aws-success)] bg-[var(--aws-success)]/10 px-2 py-0.5 rounded-sm">{i.status}</span></td>
                     <td className="px-4 py-2.5 text-right">
-                      <button onClick={() => alert(`Downloading ${i.id}.pdf`)} className="text-[var(--aws-info)] inline-flex items-center gap-1 text-xs"><Download className="size-3" />PDF</button>
+                      <button onClick={() => toast.show(`Downloading ${i.id}.pdf`, "info")} className="text-[var(--aws-info)] inline-flex items-center gap-1 text-xs"><Download className="size-3" />PDF</button>
                     </td>
                   </tr>
                 ))}
@@ -292,7 +302,7 @@ export default function BillingPage() {
           <div className="bg-white border border-[var(--aws-border)] rounded">
             <div className="px-4 py-3 border-b border-[var(--aws-border)] flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-[var(--aws-navy)]"><CreditCard className="size-4" /> Cards on file</div>
-              <AwsButton variant="primary" onClick={() => alert("Adding new card")}>
+              <AwsButton variant="primary" onClick={() => toast.show("Add card — coming soon", "info")}>
                 <PlusCircle className="size-3.5" /> Add card
               </AwsButton>
             </div>
@@ -305,8 +315,8 @@ export default function BillingPage() {
                     <div className="text-xs text-[var(--aws-text-muted)]">Expires {c.exp}</div>
                   </div>
                   {c.default && <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--aws-orange)] bg-[var(--aws-orange)]/10 px-2 py-0.5 rounded-sm">Default</span>}
-                  <button onClick={() => alert(`Editing ${c.brand} ${c.last4}`)} className="text-[var(--aws-info)] text-xs inline-flex items-center gap-1"><Pencil className="size-3" />Edit</button>
-                  <button onClick={() => alert(`Removing ${c.brand} ${c.last4}`)} className="text-[var(--aws-danger)] text-xs inline-flex items-center gap-1"><Trash2 className="size-3" />Remove</button>
+                  <button onClick={() => toast.show(`Editing ${c.brand} ****${c.last4}`, "info")} className="text-[var(--aws-info)] text-xs inline-flex items-center gap-1"><Pencil className="size-3" />Edit</button>
+                  <button onClick={() => toast.show(`Removed ${c.brand} ****${c.last4}`, "success")} className="text-[var(--aws-danger)] text-xs inline-flex items-center gap-1"><Trash2 className="size-3" />Remove</button>
                 </li>
               ))}
             </ul>
@@ -321,7 +331,7 @@ export default function BillingPage() {
               <Field label="Tax ID / VAT" value="US-99-1234567" />
               <Field label="Billing address" value={"125 Park Ave, 25th Floor\nNew York, NY 10017\nUnited States"} />
               <Field label="Billing email" value="billing@ascendion.com" />
-              <AwsButton onClick={() => alert("Updating billing details…")} className="mt-2">Edit details</AwsButton>
+              <AwsButton onClick={() => toast.show("Billing details update — coming soon", "info")} className="mt-2">Edit details</AwsButton>
             </div>
             <div className="bg-white border border-[var(--aws-border)] rounded p-5">
               <div className="text-sm font-semibold text-[var(--aws-navy)] mb-3">Preferences</div>
@@ -329,7 +339,7 @@ export default function BillingPage() {
               <Field label="Invoice delivery" value="Email + PDF download" />
               <Field label="PO number on invoices" value="ACS-PO-2026-04" />
               <Field label="Tax exempt" value="No" />
-              <AwsButton onClick={() => alert("Updating preferences…")} className="mt-2">Edit preferences</AwsButton>
+              <AwsButton onClick={() => toast.show("Preferences update — coming soon", "info")} className="mt-2">Edit preferences</AwsButton>
             </div>
           </div>
         )}

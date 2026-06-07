@@ -1,6 +1,7 @@
 import PageHeader from "@/components/common/PageHeader";
 import { ShieldCheck, Award, Download } from "lucide-react";
 import { AwsButton } from "@/components/common/AwsButton";
+import { useToast } from "@/components/common/Toast";
 
 const frameworks = [
   { name: "SOC 2 Type II", status: "Certified", lastAudit: "Mar 2026", nextAudit: "Mar 2027", coverage: 96 },
@@ -12,6 +13,7 @@ const frameworks = [
 ];
 
 export default function TrustCenterPage() {
+  const toast = useToast();
   return (
     <div>
       <PageHeader
@@ -47,7 +49,7 @@ export default function TrustCenterPage() {
                     <div className="text-[10px] text-[var(--aws-text-muted)]">{f.coverage}%</div>
                   </td>
                   <td className="px-4 py-2.5 text-right">
-                    <AwsButton onClick={() => alert(`Downloading report for ${f.name}…`)}><Download className="size-3" /></AwsButton>
+                    <AwsButton onClick={() => toast.show(`Downloading report for ${f.name}…`, "info")}><Download className="size-3" /></AwsButton>
                   </td>
                 </tr>
               ))}

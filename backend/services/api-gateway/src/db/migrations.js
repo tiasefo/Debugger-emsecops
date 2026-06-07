@@ -5,7 +5,6 @@ const { v4: uuidv4 } = require('uuid');
 async function runMigrations(db, logger) {
   logger.info('Running database migrations...');
 
-  // Enable pgcrypto for gen_random_uuid() just in case
   await db.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto"`).catch(() => {});
 
   // ── Core tables ──────────────────────────────────────────────────────────────
@@ -92,8 +91,6 @@ async function runMigrations(db, logger) {
     )
   `);
 
-  // ── Projects ──────────────────────────────────────────────────────────────────
-
   await db.query(`
     CREATE TABLE IF NOT EXISTS projects (
       id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -107,8 +104,6 @@ async function runMigrations(db, logger) {
     )
   `);
 
-  // ── API Keys ──────────────────────────────────────────────────────────────────
-
   await db.query(`
     CREATE TABLE IF NOT EXISTS api_keys (
       id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -116,6 +111,7 @@ async function runMigrations(db, logger) {
       tenant_id   UUID REFERENCES tenants(id) ON DELETE CASCADE,
       name        VARCHAR(255) NOT NULL,
       hashed_key  VARCHAR(255) NOT NULL,
+      key_prefix  VARCHAR(20),
       permissions JSONB DEFAULT '{}',
       rate_limit  INTEGER DEFAULT 1000,
       environment VARCHAR(20) DEFAULT 'production',
@@ -126,7 +122,9 @@ async function runMigrations(db, logger) {
     )
   `);
 
-  // ── Audit log ─────────────────────────────────────────────────────────────────
+  await db.query(`
+    CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(key_prefix) WHERE active = true
+  `);
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS audit_log (
@@ -144,7 +142,21 @@ async function runMigrations(db, logger) {
     )
   `);
 
-  // ── Feature flags ─────────────────────────────────────────────────────────────
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS alert_rules (
+      id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id             UUID REFERENCES tenants(id) ON DELETE CASCADE,
+      name                  VARCHAR(255) NOT NULL,
+      query                 TEXT NOT NULL,
+      threshold_value       DECIMAL(15,4),
+      comparison_operator   VARCHAR(10) DEFAULT '>',
+      severity              VARCHAR(20) DEFAULT 'medium',
+      notification_channels JSONB DEFAULT '[]',
+      enabled               BOOLEAN DEFAULT true,
+      created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS feature_flags (
@@ -156,8 +168,6 @@ async function runMigrations(db, logger) {
       updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
-
-  // ── Support tickets ───────────────────────────────────────────────────────────
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS support_tickets (
@@ -175,6 +185,54 @@ async function runMigrations(db, logger) {
     )
   `);
 
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS incidents (
+      id            VARCHAR(50) PRIMARY KEY,
+      project_id    UUID REFERENCES projects(id) ON DELETE CASCADE,
+      alert_rule_id UUID REFERENCES alert_rules(id) ON DELETE SET NULL,
+      status        VARCHAR(50) NOT NULL DEFAULT 'open',
+      severity      VARCHAR(20) NOT NULL DEFAULT 'medium',
+      title         VARCHAR(255) NOT NULL,
+      description   TEXT,
+      metadata      JSONB DEFAULT '{}',
+      resolved_at   TIMESTAMPTZ,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id            VARCHAR(50) PRIMARY KEY,
+      incident_id   VARCHAR(50) REFERENCES incidents(id) ON DELETE SET NULL,
+      project_id    UUID REFERENCES projects(id) ON DELETE CASCADE,
+      channels      JSONB DEFAULT '[]',
+      status        VARCHAR(50) NOT NULL DEFAULT 'queued',
+      attempts      INTEGER DEFAULT 0,
+      sent_at       TIMESTAMPTZ,
+      error_message TEXT,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS scans (
+      id            VARCHAR(50) PRIMARY KEY,
+      project_id    UUID REFERENCES projects(id) ON DELETE SET NULL,
+      tenant_id     UUID REFERENCES tenants(id) ON DELETE CASCADE,
+      scan_type     VARCHAR(50) DEFAULT 'files',
+      status        VARCHAR(50) NOT NULL DEFAULT 'pending',
+      repository_url TEXT,
+      total_files   INTEGER DEFAULT 0,
+      findings_count INTEGER DEFAULT 0,
+      error_message TEXT,
+      started_at    TIMESTAMPTZ,
+      completed_at  TIMESTAMPTZ,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
   // ── Indexes ───────────────────────────────────────────────────────────────────
 
   await db.query(`CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`);
@@ -184,6 +242,7 @@ async function runMigrations(db, logger) {
   await db.query(`CREATE INDEX IF NOT EXISTS idx_audit_log_tenant ON audit_log(tenant_id)`);
   await db.query(`CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at DESC)`);
   await db.query(`CREATE INDEX IF NOT EXISTS idx_projects_tenant ON projects(tenant_id)`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_scans_tenant ON scans(tenant_id)`);
 
   // ── Seed billing plans ────────────────────────────────────────────────────────
 
@@ -211,33 +270,36 @@ async function runMigrations(db, logger) {
     ON CONFLICT (name) DO NOTHING
   `);
 
-  // ── Seed operator tenant + admin users ───────────────────────────────────────
+  // ── Seed operator tenant ──────────────────────────────────────────────────────
 
-  // Create sentinel operator tenant first
-  const tenantRes = await db.query(`
+  await db.query(`
     INSERT INTO tenants (id, name, slug, plan, status, region)
     VALUES ('00000000-0000-0000-0000-000000000001', 'Sentinel Operations', 'sentinel-ops', 'enterprise', 'active', 'us-east-1')
     ON CONFLICT (id) DO NOTHING
-    RETURNING id
   `);
 
-  // Seed subscription for operator tenant
   await db.query(`
     INSERT INTO subscriptions (tenant_id, plan_id, status, credits_remaining, credits_total, current_period_end)
     VALUES ('00000000-0000-0000-0000-000000000001', 'enterprise', 'active', 100000, 100000, NOW() + INTERVAL '100 years')
     ON CONFLICT DO NOTHING
   `).catch(() => {});
 
-  // Seed operator accounts (only if not already present)
+  // FIX C-1: Operator passwords sourced from env vars, never hardcoded.
+  // Set OPERATOR_PASSWORD and ADMIN_PASSWORD in your environment before first run.
   const operators = [
-    { email: 'operator@sentinel.io', name: 'Platform Operator', role: 'super-admin', pwd: 'Trang243' },
-    { email: 'admin@sentinel.io',    name: 'Platform Admin',    role: 'admin',       pwd: 'Trang243' }
+    { email: 'operator@sentinel.io', name: 'Platform Operator', role: 'super-admin', envKey: 'OPERATOR_PASSWORD' },
+    { email: 'admin@sentinel.io',    name: 'Platform Admin',    role: 'admin',       envKey: 'ADMIN_PASSWORD' }
   ];
 
   for (const op of operators) {
+    const pwd = process.env[op.envKey];
+    if (!pwd) {
+      logger.warn(`Skipping seed for ${op.email}: env var ${op.envKey} not set`);
+      continue;
+    }
     const exists = await db.query(`SELECT id FROM users WHERE email = $1`, [op.email]);
     if (exists.rows.length === 0) {
-      const hash = await bcrypt.hash(op.pwd, 12);
+      const hash = await bcrypt.hash(pwd, 12);
       await db.query(`
         INSERT INTO users (email, password_hash, name, role, permissions, tenant_id, active, is_operator)
         VALUES ($1, $2, $3, $4, $5, '00000000-0000-0000-0000-000000000001', true, true)

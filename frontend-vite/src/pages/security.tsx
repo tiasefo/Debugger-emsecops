@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
 import { SeverityBadge } from "@/components/common/SeverityBadge";
+import { useToast } from "@/components/common/Toast";
 import { Filter, RefreshCw, Plus, Search, ShieldAlert, Eye, ChevronDown } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -36,6 +37,7 @@ const scans = [
 ];
 
 export default function SecurityPage() {
+  const toast = useToast();
   const [tab, setTab] = useState<(typeof tabs)[number]>("Incidents");
   const [query, setQuery] = useState("");
   const [apiIncidents, setApiIncidents] = useState<any[]>([]);
@@ -75,8 +77,8 @@ export default function SecurityPage() {
         crumbs={[{ label: "Console Home", to: "/" }, { label: "Security" }]}
         actions={
           <>
-            <AwsButton onClick={() => alert("Refreshing…")}><RefreshCw className="size-3.5" />Refresh</AwsButton>
-            <AwsButton variant="primary" onClick={() => alert("Creating new incident…")}><Plus className="size-3.5" />New Incident</AwsButton>
+            <AwsButton onClick={() => { toast.show("Refreshing data…", "info"); window.location.reload(); }}><RefreshCw className="size-3.5" />Refresh</AwsButton>
+            <AwsButton variant="primary" onClick={() => toast.show("Creating new incident…", "info")}><Plus className="size-3.5" />New Incident</AwsButton>
           </>
         }
       />
@@ -101,7 +103,7 @@ export default function SecurityPage() {
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Filter ${tab.toLowerCase()}…`}
               className="w-full bg-white border border-[var(--input)] rounded h-8 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--aws-orange)]" />
           </div>
-          <AwsButton onClick={() => alert("Filters")}><Filter className="size-3.5" />Filters <ChevronDown className="size-3" /></AwsButton>
+          <AwsButton onClick={() => toast.show("Filters coming soon", "info")}><Filter className="size-3.5" />Filters <ChevronDown className="size-3" /></AwsButton>
         </div>
 
         {tab === "Incidents" && (
@@ -115,7 +117,7 @@ export default function SecurityPage() {
                 <Td className="text-[var(--aws-text-muted)]">{i.assignee}</Td>
                 <Td>{i.age}</Td>
                 <Td className="text-right">
-                  <button onClick={() => alert(`Opening ${i.id}`)} className="text-[var(--aws-info)] inline-flex items-center gap-1 text-xs"><Eye className="size-3" />View</button>
+                  <button onClick={() => toast.show(`Opening ${i.id}`, "info")} className="text-[var(--aws-info)] inline-flex items-center gap-1 text-xs"><Eye className="size-3" />View</button>
                 </Td>
               </tr>
             ))}

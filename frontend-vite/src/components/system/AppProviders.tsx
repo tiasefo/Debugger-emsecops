@@ -1,10 +1,13 @@
 import { ReactNode } from "react";
 import { AuthProvider } from "@/lib/auth";
+import { ToastProvider } from "@/components/common/Toast";
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <AuthProvider>
-      {children}
+      <ToastProvider>
+        {children}
+      </ToastProvider>
     </AuthProvider>
   );
 }

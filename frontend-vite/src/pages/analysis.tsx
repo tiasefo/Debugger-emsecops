@@ -77,10 +77,10 @@ export default function AnalysisPage() {
   function buildStages() {
     return [
       { key: "prepare", label: tab === "git" ? "Clone Repository" : tab === "zip" ? "Extract Archive" : "Upload Files", icon: <GitBranch className="size-3.5" />, status: "pending" as const },
-      ...(scanTypes.sast    ? [{ key: "sast",    label: "SAST (Semgrep / Bandit / ESLint)", icon: <Code2 className="size-3.5" />,    status: "pending" as const }] : []),
-      ...(scanTypes.secrets ? [{ key: "secrets", label: "Secrets Detection",                icon: <Lock className="size-3.5" />,     status: "pending" as const }] : []),
-      ...(scanTypes.sca     ? [{ key: "sca",     label: "SCA — Dependency Vulnerabilities", icon: <Shield className="size-3.5" />,   status: "pending" as const }] : []),
-      ...(scanTypes.iac     ? [{ key: "iac",     label: "IaC Misconfiguration (Trivy)",     icon: <Server className="size-3.5" />,   status: "pending" as const }] : []),
+      ...(scanTypes.sast    ? [{ key: "sast",    label: "Source Code Inspection",           icon: <Code2 className="size-3.5" />,    status: "pending" as const }] : []),
+      ...(scanTypes.secrets ? [{ key: "secrets", label: "Sensitive Data Discovery",          icon: <Lock className="size-3.5" />,     status: "pending" as const }] : []),
+      ...(scanTypes.sca     ? [{ key: "sca",     label: "Dependency Vulnerability Scan",    icon: <Shield className="size-3.5" />,   status: "pending" as const }] : []),
+      ...(scanTypes.iac     ? [{ key: "iac",     label: "Infrastructure Security Scan",     icon: <Server className="size-3.5" />,   status: "pending" as const }] : []),
       { key: "report", label: "Generate Report", icon: <Zap className="size-3.5" />, status: "pending" as const },
     ];
   }
@@ -296,7 +296,7 @@ export default function AnalysisPage() {
                           <td className="px-4 py-3 font-mono text-xs text-[var(--aws-navy)] max-w-[160px] truncate">{f.rule_id}</td>
                           <td className="px-4 py-3"><span className={`text-xs px-2 py-0.5 rounded-full border font-medium capitalize ${SEVERITY_COLORS[f.severity?.toLowerCase()]||SEVERITY_COLORS.unknown}`}>{f.severity}</span></td>
                           <td className="px-4 py-3 font-mono text-xs text-[var(--aws-text-muted)] max-w-[160px] truncate">{f.file_path}{f.line_number?`:${f.line_number}`:""}</td>
-                          <td className="px-4 py-3 text-xs text-[var(--aws-text-muted)] uppercase">{f.scanner}</td>
+                          <td className="px-4 py-3 text-xs text-[var(--aws-text-muted)]">Sentinel Audit</td>
                           <td className="px-4 py-3 text-xs text-[var(--aws-text-muted)] max-w-[200px]">{f.message}</td>
                           <td className="px-4 py-3">{f.can_auto_fix && <AwsButton variant="primary" size="sm">Apply Fix</AwsButton>}</td>
                         </tr>

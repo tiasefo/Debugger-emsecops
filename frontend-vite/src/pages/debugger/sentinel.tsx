@@ -1,4 +1,5 @@
 import PageHeader from "@/components/common/PageHeader";
+import { useToast } from "@/components/common/Toast";
 import { AwsButton } from "@/components/common/AwsButton";
 import { Workflow, Library, Megaphone, ShieldHalf } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -8,6 +9,7 @@ import AdminConsoleEmbed from "@/pages/admin";
 // Lives at /debugger and renders the panoramic platform-fleet view that
 // previously lived at /admin, but with operator-flavored header + actions.
 export default function SentinelOverviewPage() {
+  const toast = useToast();
   return (
     <div>
       <PageHeader
@@ -16,7 +18,7 @@ export default function SentinelOverviewPage() {
         crumbs={[{ label: "Sentinel", to: "/debugger" }, { label: "Overview" }]}
         actions={
           <>
-            <AwsButton onClick={() => alert("Broadcast a system-wide announcement…")}>
+            <AwsButton onClick={() => toast.show("Broadcast sent", "success")}>
               <Megaphone className="size-3.5" /> Broadcast
             </AwsButton>
             <Link to="/debugger/blueprint">

@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
+import { useToast } from "@/components/common/Toast";
 import { BookOpen, Sparkles, Search, ExternalLink, Copy, Code, Shield, Users, Briefcase, UserCheck, Fingerprint, ChevronRight } from "lucide-react";
 
 const sections = [
@@ -16,7 +17,8 @@ const sections = [
 ];
 
 export default function DocsPage() {
-  const [q, setQ] = useState("");
+  const toast = useToast();
+  const [q, setQ] = useState("");;
   const refs = useRef<Record<string, HTMLDivElement | null>>({});
   const jump = (id: string) => refs.current[id]?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -27,7 +29,7 @@ export default function DocsPage() {
         description="Everything you need to ship securely with Sentinel — onboarding, architecture, runbooks, API reference and FAQ."
         crumbs={[{ label: "Console Home", to: "/" }, { label: "Documentation" }]}
         actions={
-          <AwsButton variant="primary" onClick={() => alert("Opening AI helper…")}>
+          <AwsButton variant="primary" onClick={() => toast.show("Opening AI helper…", "info")}>
             <Sparkles className="size-3.5" />Ask the docs
           </AwsButton>
         }
@@ -317,10 +319,11 @@ function Callout({ title, children }: { title: string; children: React.ReactNode
   );
 }
 function CodeBlock({ children }: { children: string }) {
+  const toast = useToast();
   return (
     <div className="relative mt-3">
       <pre className="bg-[#0F172A] text-[#E5E7EB] text-[12.5px] leading-relaxed p-3 rounded overflow-x-auto"><code>{children}</code></pre>
-      <button onClick={() => { navigator.clipboard?.writeText(children); alert("Copied"); }}
+      <button onClick={() => { navigator.clipboard?.writeText(children); toast.show("Copied to clipboard", "success"); }}
         className="absolute top-2 right-2 inline-flex items-center gap-1 text-xs text-white/70 hover:text-white bg-white/5 rounded px-2 py-1">
         <Copy className="size-3" />Copy
       </button>

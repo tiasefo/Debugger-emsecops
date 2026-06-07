@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useToast } from "@/components/common/Toast";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
 import { SeverityBadge } from "@/components/common/SeverityBadge";
@@ -49,6 +50,7 @@ const effectStyles: Record<Effect, string> = {
 const tabs = ["Overview", "Definitions", "Initiatives", "Assignments", "Exemptions"] as const;
 
 export default function PoliciesPage() {
+  const toast = useToast();
   const [tab, setTab] = useState<(typeof tabs)[number]>("Overview");
   const [q, setQ] = useState("");
   const [editor, setEditor] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export default function PoliciesPage() {
         crumbs={[{ label: "Console Home", to: "/" }, { label: "Policies" }]}
         actions={
           <>
-            <AwsButton onClick={() => alert("Importing policies…")}>Import JSON</AwsButton>
+            <AwsButton onClick={() => toast.show("Import JSON coming soon", "info")}>Import JSON</AwsButton>
             <AwsButton variant="primary" onClick={() => setEditor("new-policy")}><Plus className="size-3.5" />New policy</AwsButton>
           </>
         }
@@ -190,7 +192,7 @@ export default function PoliciesPage() {
                   <span className="font-semibold text-[var(--aws-navy)]">{i.compliance}%</span>
                 </div>
                 <div className="flex justify-end mt-3">
-                  <button onClick={() => alert(`Opening ${i.id}`)} className="text-xs text-[var(--aws-info)] font-semibold inline-flex items-center gap-1">View definition <ChevronDown className="size-3 -rotate-90" /></button>
+                  <button onClick={() => toast.show(`Opening ${i.id}`, "info")} className="text-xs text-[var(--aws-info)] font-semibold inline-flex items-center gap-1">View definition <ChevronDown className="size-3 -rotate-90" /></button>
                 </div>
               </div>
             ))}
@@ -243,7 +245,7 @@ export default function PoliciesPage() {
               </div>
             ))}
             <div className="flex justify-end">
-              <AwsButton variant="primary" onClick={() => alert("Requesting new exemption…")}><Plus className="size-3.5" />Request exemption</AwsButton>
+              <AwsButton variant="primary" onClick={() => toast.show("Exemption request coming soon", "info")}><Plus className="size-3.5" />Request exemption</AwsButton>
             </div>
           </div>
         )}
@@ -268,6 +270,7 @@ function Kpi({ title, value, sub, icon, color }: { title: string; value: string;
 }
 
 function PolicyEditor({ id, onClose }: { id: string; onClose: () => void }) {
+  const toast = useToast();
   const def = definitions.find((d) => d.id === id);
   const sample = `{
   "policyId": "${def?.id ?? "POL-NEW"}",
@@ -284,9 +287,9 @@ function PolicyEditor({ id, onClose }: { id: string; onClose: () => void }) {
   }
 }`;
   return (
-    <div className="fixed inset-0 z-40 flex">
+    <div className="fixed inset-0 z-[100] flex">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <aside className="ml-auto w-full max-w-2xl h-full bg-white relative z-10 flex flex-col shadow-2xl">
+      <aside className="ml-auto w-full max-w-2xl h-full bg-white relative z-[101] flex flex-col shadow-2xl">
         <div className="px-4 py-3 border-b border-[var(--aws-border)] flex items-center gap-2">
           <FileCode2 className="size-4 text-[var(--aws-orange)]" />
           <div className="font-semibold text-[var(--aws-navy)]">{def?.name ?? "New policy"}</div>
@@ -297,8 +300,8 @@ function PolicyEditor({ id, onClose }: { id: string; onClose: () => void }) {
           <textarea defaultValue={sample} className="w-full h-full font-mono text-[12.5px] leading-relaxed bg-[#0F172A] text-[#E5E7EB] p-3 rounded focus:outline-none" spellCheck={false} />
         </div>
         <div className="border-t border-[var(--aws-border)] p-3 flex gap-2 justify-end">
-          <AwsButton onClick={() => alert("Validating policy…")}>Validate</AwsButton>
-          <AwsButton variant="primary" onClick={() => { alert("Policy saved"); onClose(); }}>Save policy</AwsButton>
+          <AwsButton onClick={() => toast.show("Validating…", "info")}>Validate</AwsButton>
+          <AwsButton variant="primary" onClick={() => { toast.show("Policy saved", "success"); onClose(); }}>Save policy</AwsButton>
         </div>
       </aside>
     </div>

@@ -14,7 +14,6 @@ const DashboardPage = lazy(() => import("./pages/dashboard"));
 const SecurityPage = lazy(() => import("./pages/security"));
 const CompliancePage = lazy(() => import("./pages/compliance"));
 const AnalysisPage = lazy(() => import("./pages/analysis"));
-const InfrastructurePage = lazy(() => import("./pages/infrastructure"));
 const ReportsPage = lazy(() => import("./pages/reports"));
 const SettingsPage = lazy(() => import("./pages/settings"));
 const DocsPage = lazy(() => import("./pages/docs"));
@@ -100,7 +99,6 @@ function App() {
                   <Route path="security"     element={<RequireAuth><SecurityPage /></RequireAuth>} />
                   <Route path="compliance"   element={<RequireAuth><CompliancePage /></RequireAuth>} />
                   <Route path="analysis"     element={<RequireAuth><AnalysisPage /></RequireAuth>} />
-                  <Route path="infrastructure" element={<RequireAuth><InfrastructurePage /></RequireAuth>} />
                   <Route path="reports"      element={<RequireAuth><ReportsPage /></RequireAuth>} />
                   <Route path="settings"     element={<RequireAuth><SettingsPage /></RequireAuth>} />
                   <Route path="billing"      element={<RequireAuth><BillingPage /></RequireAuth>} />

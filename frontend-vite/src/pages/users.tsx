@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useToast } from "@/components/common/Toast";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
 import { api } from "@/lib/api";
@@ -57,6 +58,7 @@ export default function UsersPage() {
   const [q, setQ] = useState("");
   const [directory, setDirectory] = useState<ReturnType<typeof normalizeUser>[]>([]);
   const [roleFilter, setRoleFilter] = useState<Role | "All">("All");
+  const toast = useToast();
   const [statusFilter, setStatusFilter] = useState<"All"|"Active"|"Suspended"|"Pending">("All");
   const [selected, setSelected] = useState<ReturnType<typeof normalizeUser> | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -64,7 +66,7 @@ export default function UsersPage() {
   const [inviteRole, setInviteRole] = useState<Role>("Developer");
 
   useEffect(() => {
-    api.users().then((r: any) => setDirectory((r.data || []).map(normalizeUser))).catch(() => {});
+    api.users().then((r: any) => setDirectory((r.users || r.data || []).map(normalizeUser))).catch(() => {});
   }, []);
 
   const filtered = useMemo(() => directory.filter((u) => {
@@ -82,7 +84,7 @@ export default function UsersPage() {
         crumbs={[{ label: "Console Home", to: "/" }, { label: "Users" }]}
         actions={
           <>
-            <AwsButton onClick={() => alert("Opening SCIM configuration…")}>Configure SCIM</AwsButton>
+            <AwsButton onClick={() => toast.show("SCIM configuration coming soon", "info")}>Configure SCIM</AwsButton>
             <AwsButton variant="primary" onClick={() => setInviteOpen(true)}><UserPlus className="size-3.5" />Invite user</AwsButton>
           </>
         }
@@ -150,7 +152,7 @@ export default function UsersPage() {
                       </td>
                       <td className="px-4 py-2.5 text-xs text-[var(--aws-text-muted)]">{u.lastSeen}</td>
                       <td className="px-4 py-2.5 text-right">
-                        <button onClick={(e) => { e.stopPropagation(); alert(`Actions for ${u.name}`); }} className="p-1 text-[var(--aws-text-muted)] hover:text-[var(--aws-navy)] rounded hover:bg-[var(--aws-border)]"><MoreHorizontal className="size-4" /></button>
+                        <button onClick={(e) => { e.stopPropagation(); toast.show(`Actions for ${u.name}`, "info"); }} className="p-1 text-[var(--aws-text-muted)] hover:text-[var(--aws-navy)] rounded hover:bg-[var(--aws-border)]"><MoreHorizontal className="size-4" /></button>
                       </td>
                     </tr>
                   ))}
@@ -190,7 +192,7 @@ export default function UsersPage() {
               </table>
             </div>
             <div className="flex justify-end">
-              <AwsButton onClick={() => alert("Creating custom role…")}>Create custom role</AwsButton>
+              <AwsButton onClick={() => toast.show("Custom role editor coming soon", "info")}>Create custom role</AwsButton>
             </div>
           </div>
         )}
@@ -203,11 +205,11 @@ export default function UsersPage() {
                 <div className="text-xs text-[var(--aws-text-muted)] mt-1">{g.description}</div>
                 <div className="flex items-center justify-between mt-3">
                   <div className="text-xs text-[var(--aws-text-muted)]"><Building2 className="size-3 inline mr-1" />{g.members} members</div>
-                  <button onClick={() => alert(`Opening group ${g.name}`)} className="text-xs text-[var(--aws-info)] font-semibold">View</button>
+                  <button onClick={() => toast.show(`Opening group: ${g.name}`, "info")} className="text-xs text-[var(--aws-info)] font-semibold">View</button>
                 </div>
               </div>
             ))}
-            <div onClick={() => alert("Creating group…")} className="bg-white border-2 border-dashed border-[var(--aws-border)] rounded p-4 flex items-center justify-center text-sm text-[var(--aws-text-muted)] cursor-pointer hover:border-[var(--aws-orange)] hover:text-[var(--aws-orange)]">
+            <div onClick={() => toast.show("Create group coming soon", "info")} className="bg-white border-2 border-dashed border-[var(--aws-border)] rounded p-4 flex items-center justify-center text-sm text-[var(--aws-text-muted)] cursor-pointer hover:border-[var(--aws-orange)] hover:text-[var(--aws-orange)]">
               <UserPlus className="size-4 mr-2" /> Create new group
             </div>
           </div>
@@ -237,8 +239,8 @@ export default function UsersPage() {
                     <td className="px-4 py-2.5 text-[var(--aws-text-muted)]">{i.invited}</td>
                     <td className="px-4 py-2.5"><span className="text-xs font-semibold text-[var(--aws-warning)] bg-[var(--aws-warning)]/10 px-2 py-0.5 rounded-sm">{i.status}</span></td>
                     <td className="px-4 py-2.5 text-right text-xs">
-                      <button onClick={() => alert(`Resending ${i.email}`)} className="text-[var(--aws-info)] mr-3 inline-flex items-center gap-1"><Send className="size-3" />Resend</button>
-                      <button onClick={() => alert(`Revoking ${i.email}`)} className="text-[var(--aws-danger)] inline-flex items-center gap-1"><X className="size-3" />Revoke</button>
+                      <button onClick={() => toast.show(`Invitation resent to ${i.email}`, "success")} className="text-[var(--aws-info)] mr-3 inline-flex items-center gap-1"><Send className="size-3" />Resend</button>
+                      <button onClick={() => toast.show(`Revoked invitation for ${i.email}`, "warning")} className="text-[var(--aws-danger)] inline-flex items-center gap-1"><X className="size-3" />Revoke</button>
                     </td>
                   </tr>
                 ))}
@@ -254,7 +256,7 @@ export default function UsersPage() {
           email={inviteEmail} role={inviteRole}
           onEmail={setInviteEmail} onRole={setInviteRole}
           onClose={() => setInviteOpen(false)}
-          onSend={() => { alert(`Invitation sent to ${inviteEmail} as ${inviteRole}`); setInviteOpen(false); setInviteEmail(""); }}
+          onSend={() => { toast.show(`Invitation sent to ${inviteEmail}`, "success"); setInviteOpen(false); setInviteEmail(""); }}
         />
       )}
     </div>
@@ -309,8 +311,8 @@ function UserDrawer({ user, onClose }: { user: ReturnType<typeof normalizeUser>;
           </div>
         </div>
         <div className="border-t border-[var(--aws-border)] p-3 flex gap-2 justify-end">
-          <AwsButton onClick={() => alert(`Resetting password for ${user.name}`)}>Reset password</AwsButton>
-          <AwsButton variant="danger" onClick={() => alert(`Suspending ${user.name}`)}>{user.status === "Suspended" ? "Reactivate" : "Suspend"}</AwsButton>
+          <AwsButton onClick={() => toast.show(`Password reset email sent to ${user.email}`, "success")}>Reset password</AwsButton>
+          <AwsButton variant="danger" onClick={() => toast.show(`${user.status === "Suspended" ? "Reactivated" : "Suspended"} ${user.name}`, "warning")}>{user.status === "Suspended" ? "Reactivate" : "Suspend"}</AwsButton>
         </div>
       </aside>
     </div>

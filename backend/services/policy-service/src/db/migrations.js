@@ -10,23 +10,11 @@ async function runMigrations(pool, logger) {
   try {
     await client.query('BEGIN');
 
-    // ── Tenants (create if not managed by another service) ──────────────────
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS tenants (
-        id         VARCHAR(50)  PRIMARY KEY,
-        name       VARCHAR(255) NOT NULL,
-        plan       VARCHAR(100) DEFAULT 'Developer',
-        status     VARCHAR(50)  DEFAULT 'active',
-        region     VARCHAR(100),
-        created_at TIMESTAMPTZ  DEFAULT NOW()
-      )
-    `);
-
     // ── Policy Definitions ──────────────────────────────────────────────────
     await client.query(`
       CREATE TABLE IF NOT EXISTS policy_definitions (
         id          VARCHAR(50)  PRIMARY KEY DEFAULT ('pol-' || LEFT(gen_random_uuid()::text, 8)),
-        tenant_id   VARCHAR(50)  REFERENCES tenants(id) ON DELETE CASCADE,
+        tenant_id   VARCHAR(50),
         forked_from VARCHAR(50),
         name        VARCHAR(255) NOT NULL,
         category    VARCHAR(100) NOT NULL,
@@ -54,7 +42,7 @@ async function runMigrations(pool, logger) {
     await client.query(`
       CREATE TABLE IF NOT EXISTS policy_initiatives (
         id          VARCHAR(50)  PRIMARY KEY DEFAULT ('ini-' || LEFT(gen_random_uuid()::text, 8)),
-        tenant_id   VARCHAR(50)  REFERENCES tenants(id) ON DELETE CASCADE,
+        tenant_id   VARCHAR(50),
         forked_from VARCHAR(50),
         name        VARCHAR(255) NOT NULL,
         category    VARCHAR(100) NOT NULL,
@@ -82,7 +70,7 @@ async function runMigrations(pool, logger) {
     await client.query(`
       CREATE TABLE IF NOT EXISTS policy_assignments (
         id                   VARCHAR(50)  PRIMARY KEY DEFAULT ('pa-' || LEFT(gen_random_uuid()::text, 8)),
-        tenant_id            VARCHAR(50)  NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        tenant_id            VARCHAR(50)  NOT NULL,
         scope_type           VARCHAR(50)  NOT NULL
                                CHECK (scope_type IN ('platform','tenant','project','environment')),
         scope_id             VARCHAR(100) NOT NULL,
@@ -105,7 +93,7 @@ async function runMigrations(pool, logger) {
       CREATE TABLE IF NOT EXISTS policy_exemptions (
         id                 VARCHAR(50)  PRIMARY KEY DEFAULT ('ex-' || LEFT(gen_random_uuid()::text, 8)),
         assignment_id      VARCHAR(50)  NOT NULL REFERENCES policy_assignments(id) ON DELETE CASCADE,
-        tenant_id          VARCHAR(50)  NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        tenant_id          VARCHAR(50)  NOT NULL,
         scope_id           VARCHAR(100) NOT NULL,
         reason             TEXT         NOT NULL,
         exemption_category VARCHAR(50)  DEFAULT 'Waiver'
@@ -121,7 +109,7 @@ async function runMigrations(pool, logger) {
       CREATE TABLE IF NOT EXISTS policy_compliance_records (
         id                   VARCHAR(50)  PRIMARY KEY DEFAULT ('pcr-' || LEFT(gen_random_uuid()::text, 8)),
         scan_id              VARCHAR(50),
-        tenant_id            VARCHAR(50)  NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        tenant_id            VARCHAR(50)  NOT NULL,
         assignment_id        VARCHAR(50)  REFERENCES policy_assignments(id),
         policy_definition_id VARCHAR(50)  NOT NULL REFERENCES policy_definitions(id),
         compliance_state     VARCHAR(50)  NOT NULL

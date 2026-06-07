@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
+import { useToast } from "@/components/common/Toast";
 import { ClipboardCheck, Download, Plus, ShieldCheck, Award, Lock, FileText, Shield } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -24,6 +25,7 @@ const controls = [
 ];
 
 export default function CompliancePage() {
+  const toast = useToast();
   useEffect(() => {
     api.rules().then(() => {}).catch(() => {});
   }, []);
@@ -36,8 +38,8 @@ export default function CompliancePage() {
         crumbs={[{ label: "Console Home", to: "/" }, { label: "Compliance" }]}
         actions={
           <>
-            <AwsButton onClick={() => alert("Generating audit report…")}><Download className="size-3.5" />Export</AwsButton>
-            <AwsButton variant="primary" onClick={() => alert("Adding a new framework…")}><Plus className="size-3.5" />Add framework</AwsButton>
+            <AwsButton onClick={() => toast.show("Generating audit report…", "info")}><Download className="size-3.5" />Export</AwsButton>
+            <AwsButton variant="primary" onClick={() => toast.show("Adding a new framework…", "info")}><Plus className="size-3.5" />Add framework</AwsButton>
           </>
         }
       />

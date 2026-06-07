@@ -1,0 +1,196 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: devsecops
+      POSTGRES_USER: devsecops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - devsecops-network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - devsecops-network
+
+  nats:
+    image: nats:2-alpine
+    ports:
+      - "4222:4222"
+    command: ["-js", "-m", "8222"]
+    networks:
+      - devsecops-network
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:latest
+    ports:
+      - "8428:8428"
+    volumes:
+      - vm_data:/victoria-metrics-data
+    command:
+      - "--storageDataPath=/victoria-metrics-data"
+      - "--httpListenAddr=:8428"
+    networks:
+      - devsecops-network
+
+  ingest-api:
+    build:
+      context: ./services/ingest-api
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - NATS_URL=nats://nats:4222
+      - VICTORIAMETRICS_URL=http://victoriametrics:8428
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    depends_on:
+      - postgres
+      - redis
+      - nats
+      - victoriametrics
+    networks:
+      - devsecops-network
+
+  security-analyzer:
+    build:
+      context: ./services/security-analyzer
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - NATS_URL=nats://nats:4222
+    depends_on:
+      - postgres
+      - redis
+      - nats
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - devsecops-network
+
+  observability-collector:
+    build:
+      context: ./services/observability-collector
+      dockerfile: Dockerfile
+    ports:
+      - "3002:3002"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - VICTORIAMETRICS_URL=http://victoriametrics:8428
+    depends_on:
+      - postgres
+      - redis
+      - victoriametrics
+    networks:
+      - devsecops-network
+
+  rules-engine:
+    build:
+      context: ./services/rules-engine
+      dockerfile: Dockerfile
+    ports:
+      - "3003:3003"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - VICTORIAMETRICS_URL=http://victoriametrics:8428
+      - NATS_URL=nats://nats:4222
+    depends_on:
+      - postgres
+      - redis
+      - victoriametrics
+      - nats
+    networks:
+      - devsecops-network
+
+  notifier:
+    build:
+      context: ./services/notifier
+      dockerfile: Dockerfile
+    ports:
+      - "3004:3004"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - NATS_URL=nats://nats:4222
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+    depends_on:
+      - postgres
+      - redis
+      - nats
+    networks:
+      - devsecops-network
+
+  security-compliance:
+    build:
+      context: ./services/security-compliance
+      dockerfile: Dockerfile
+    ports:
+      - "3005:3005"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:4000,http://localhost:5173}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - NODE_ENV=${NODE_ENV:-development}
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - devsecops-network
+
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      - DATABASE_URL=postgresql://devsecops:${POSTGRES_PASSWORD}@postgres:5432/devsecops
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - INGEST_API_URL=http://ingest-api:3000
+      - SECURITY_ANALYZER_URL=http://security-analyzer:3001
+      - OBSERVABILITY_COLLECTOR_URL=http://observability-collector:3002
+      - RULES_ENGINE_URL=http://rules-engine:3003
+      - NOTIFIER_URL=http://notifier:3004
+      - SECURITY_COMPLIANCE_URL=http://security-compliance:3005
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      - OPERATOR_PASSWORD=${OPERATOR_PASSWORD}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+    depends_on:
+      - postgres
+      - redis
+      - ingest-api
+      - security-analyzer
+      - observability-collector
+      - rules-engine
+      - notifier
+      - security-compliance
+    networks:
+      - devsecops-network
+
+volumes:
+  postgres_data:
+  vm_data:
+
+networks:
+  devsecops-network:
+    driver: bridge

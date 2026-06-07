@@ -11,8 +11,11 @@ class EmailService {
       auth: {
         user: process.env.SMTP_USER || 'sales@ssdc.cloud',
         pass: process.env.SMTP_PASS
-      },
-      tls: { rejectUnauthorized: false }
+      }
+      // FIX M-11: Removed `tls: { rejectUnauthorized: false }`.
+      // TLS certificate validation is now enforced (Node default).
+      // If you use a self-signed cert in dev, set NODE_TLS_REJECT_UNAUTHORIZED=0
+      // in your .env (never in production).
     });
     this.from = process.env.FROM_EMAIL || 'sales@ssdc.cloud';
   }

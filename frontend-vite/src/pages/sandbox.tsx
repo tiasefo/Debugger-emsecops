@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import PageHeader from "@/components/common/PageHeader";
 import { AwsButton } from "@/components/common/AwsButton";
 import { api } from "@/lib/api";
+import { useToast } from "@/components/common/Toast";
 import { Key, Copy, Trash2, Plus, CreditCard, Terminal, Code2, CheckCircle2, Loader2, Eye, EyeOff, RefreshCw } from "lucide-react";
 
 interface SandboxKey {
@@ -15,6 +16,7 @@ interface SandboxKey {
 }
 
 export default function SandboxPage() {
+  const toast = useToast();
   const [info, setInfo] = useState<any>(null);
   const [keys, setKeys] = useState<SandboxKey[]>([]);
   const [credits, setCredits] = useState<number | null>(null);
@@ -53,7 +55,7 @@ export default function SandboxPage() {
       setShowCreateForm(false);
       await load();
     } catch (e: any) {
-      alert("Failed to create key: " + (e.message || "Unknown error"));
+      toast.show("Failed to create key: " + (e.message || "Unknown error"), "error");
     } finally {
       setCreating(false);
     }
@@ -66,7 +68,7 @@ export default function SandboxPage() {
       await api.revokeSandboxKey(id);
       await load();
     } catch (e: any) {
-      alert("Failed to revoke key: " + (e.message || "Unknown error"));
+      toast.show("Failed to revoke key: " + (e.message || "Unknown error"), "error");
     } finally {
       setRevoking(null);
     }

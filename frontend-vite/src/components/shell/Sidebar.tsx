@@ -15,7 +15,6 @@ const items: Item[] = [
   { to: "/security", label: "Security Monitoring", icon: ShieldAlert, group: "Operations" },
   { to: "/compliance", label: "Compliance", icon: ClipboardCheck, group: "Operations" },
   { to: "/analysis", label: "Code Analysis", icon: Code2, group: "Operations" },
-  { to: "/infrastructure", label: "Infrastructure", icon: Cloud, group: "Operations" },
   { to: "/reports", label: "Reports & Analytics", icon: BarChart3, group: "Operations" },
   { to: "/policies", label: "Platform Policies", icon: Shield, group: "Governance" },
   { to: "/users", label: "Users & RBAC", icon: Users, group: "Governance" },

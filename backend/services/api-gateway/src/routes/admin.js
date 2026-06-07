@@ -4,8 +4,11 @@ const router  = express.Router();
 
 module.exports = function makeAdminRouter(db, logger) {
 
-  // ── GET /api/v1/admin/platform  (also aliased via /api/v1/admin/platform) ──
+  // FIX M-5: Operator guard applied to the platform overview endpoint.
   router.get('/platform', async (req, res) => {
+    if (!req.user?.isOperator) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Operator access required' });
+    }
     try {
       const [tenantRes, userRes, scanRes, incRes] = await Promise.all([
         db.query(`SELECT COUNT(*) AS total,
@@ -24,7 +27,7 @@ module.exports = function makeAdminRouter(db, logger) {
                   JOIN billing_plans p ON p.id = s.plan_id`)
       ]);
 
-      const tenants   = await db.query(
+      const tenants = await db.query(
         `SELECT t.id, t.name, t.slug, t.plan, t.status, t.region, t.created_at,
                 s.credits_remaining, s.plan_id,
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.active = true) AS seats
@@ -38,16 +41,16 @@ module.exports = function makeAdminRouter(db, logger) {
         success: true,
         kpis: {
           activeTenants: parseInt(tenantRes.rows[0].active),
-          trialTenants: parseInt(tenantRes.rows[0].trial),
-          activeUsers: parseInt(userRes.rows[0].active),
-          scansLast24h: parseInt(scanRes.rows[0].last24h),
-          totalMrr: parseFloat(incRes.rows[0].total_mrr || 0)
+          trialTenants:  parseInt(tenantRes.rows[0].trial),
+          activeUsers:   parseInt(userRes.rows[0].active),
+          scansLast24h:  parseInt(scanRes.rows[0].last24h),
+          totalMrr:      parseFloat(incRes.rows[0].total_mrr || 0)
         },
         tenants: tenants.rows,
         regions: [
-          { code: 'us-east-1',  status: 'Healthy',  load: 64, latency: '84ms',  incidents: 0 },
-          { code: 'us-west-2',  status: 'Healthy',  load: 51, latency: '92ms',  incidents: 0 },
-          { code: 'eu-west-1',  status: 'Healthy',  load: 48, latency: '121ms', incidents: 0 }
+          { code: 'us-east-1',  status: 'Healthy', load: 64, latency: '84ms',  incidents: 0 },
+          { code: 'us-west-2',  status: 'Healthy', load: 51, latency: '92ms',  incidents: 0 },
+          { code: 'eu-west-1',  status: 'Healthy', load: 48, latency: '121ms', incidents: 0 }
         ]
       });
     } catch (err) {
@@ -56,12 +59,10 @@ module.exports = function makeAdminRouter(db, logger) {
     }
   });
 
-  // ── GET /api/v1/dashboard/stats  (aliased to /api/v1/admin/dashboard-stats) ─
   router.get('/stats', async (req, res) => {
     return res.redirect(307, '/api/v1/admin/dashboard-stats');
   });
 
-  // ── GET /api/v1/admin/dashboard-stats ────────────────────────────────────────
   router.get('/dashboard-stats', async (req, res) => {
     try {
       const tenantId = req.user?.tenantId;
@@ -84,18 +85,20 @@ module.exports = function makeAdminRouter(db, logger) {
       res.json({
         success: true,
         creditsRemaining: sub.credits_remaining || 0,
-        creditsTotal: sub.credits_total || 0,
-        plan: sub.plan_id || 'free',
-        planName: sub.plan_name || 'Free',
-        totalScans: parseInt(txRes.rows[0].total_scans || 0),
-        scansThisMonth: parseInt(txRes.rows[0].scans_this_month || 0)
+        creditsTotal:     sub.credits_total || 0,
+        plan:             sub.plan_id || 'free',
+        planName:         sub.plan_name || 'Free',
+        totalScans:       parseInt(txRes.rows[0].total_scans || 0),
+        scansThisMonth:   parseInt(txRes.rows[0].scans_this_month || 0)
       });
     } catch (err) {
       res.status(500).json({ error: 'Internal Server Error' });
     }
   });
 
-  // ── GET /api/v1/audit-log ──────────────────────────────────────────────────
+  // FIX H-4: Route paths match the mount points set in index.js.
+  // When mounted at /api/v1/audit-log this handles GET /api/v1/audit-log
+  // When mounted at /api/v1/admin    this handles GET /api/v1/admin/audit-log
   router.get('/audit-log', async (req, res) => {
     try {
       const { tenantId, actor, action, limit = 100, page = 1 } = req.query;
@@ -111,8 +114,8 @@ module.exports = function makeAdminRouter(db, logger) {
         params.push(tenantId);
       }
 
-      if (actor) { conditions.push(`al.actor_email ILIKE $${i++}`); params.push(`%${actor}%`); }
-      if (action) { conditions.push(`al.action ILIKE $${i++}`); params.push(`%${action}%`); }
+      if (actor)  { conditions.push(`al.actor_email ILIKE $${i++}`); params.push(`%${actor}%`); }
+      if (action) { conditions.push(`al.action ILIKE $${i++}`);      params.push(`%${action}%`); }
 
       const where  = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
       const offset = (parseInt(page) - 1) * parseInt(limit);
@@ -133,7 +136,6 @@ module.exports = function makeAdminRouter(db, logger) {
     }
   });
 
-  // ── GET /api/v1/flags ──────────────────────────────────────────────────────
   router.get('/flags', async (_req, res) => {
     try {
       const result = await db.query(`SELECT * FROM feature_flags ORDER BY name`);
@@ -143,8 +145,11 @@ module.exports = function makeAdminRouter(db, logger) {
     }
   });
 
-  // ── PUT /api/v1/flags/:name ────────────────────────────────────────────────
   router.put('/flags/:name', async (req, res) => {
+    // FIX M-5: Only operators may toggle feature flags.
+    if (!req.user?.isOperator) {
+      return res.status(403).json({ error: 'Forbidden', message: 'Operator access required' });
+    }
     const { dev, staging, prod } = req.body;
     try {
       const result = await db.query(
